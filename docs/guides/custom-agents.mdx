@@ -30,58 +30,58 @@ before creating it.
 
 ## Fields
 
-<ResponseField name="Name" type="required">
-  2 to 32 characters: lowercase letters, digits and dashes, starting with a letter. It is how tasks are assigned to the
-  agent and how you mention it (`@tester`). `human`, `system`, `anonymous`, `me` and `you` are reserved. Renaming an
-  agent renames its file.
-</ResponseField>
+#### Name <span className="text-sm font-normal opacity-60">· required</span>
 
-<ResponseField name="What it's for">
-  One line, up to 200 characters. The planner reads it to decide who gets each task, so say what the agent is good
-  at: *Writes and runs tests for every change*.
-</ResponseField>
+2 to 32 characters: lowercase letters, digits and dashes, starting with a letter. It is how tasks are assigned to the
+agent and how you mention it (`@tester`). `human`, `system`, `anonymous`, `me` and `you` are reserved. Renaming an
+agent renames its file.
 
-<ResponseField name="Enabled">
-  When off, the agent takes no new work and is not woken up by mentions, but it is not deleted.
-</ResponseField>
+#### What it's for
 
-<ResponseField name="Takes work from">
-  **To do**: tasks assigned to it. **Review**: every task waiting for review. With *To do*, **Also unassigned tasks**
-  makes it take tasks nobody is assigned to, as the planner does.
-</ResponseField>
+One line, up to 200 characters. The planner reads it to decide who gets each task, so say what the agent is good
+at: *Writes and runs tests for every change*.
 
-<ResponseField name="Model">
-  Sonnet, Opus, Haiku, or *Default* to use whatever the `claude` CLI uses by default.
-</ResponseField>
+#### Enabled
 
-<ResponseField name="Instructions">
-  The role prompt, appended to the system prompt of every run. Say how the agent should work and how it should finish:
-  which status to set and what to write in the note. The task itself, the thread and the rules for the kind of run are
-  added by the runner; you don't need to repeat them.
-</ResponseField>
+When off, the agent takes no new work and is not woken up by mentions, but it is not deleted.
 
-<ResponseField name="Permissions">
-  - **Ask** (`default`): only the allowed tools below; everything else is denied, because nobody is there to approve it.
-  - **Edit files** (`acceptEdits`): may also edit files in its directory.
-  - **Plan only** (`plan`): reads and proposes, changes nothing.
+#### Takes work from
 
-  Skipping permissions entirely (`bypassPermissions`) is not offered: agents run unattended.
-</ResponseField>
+**To do**: tasks assigned to it. **Review**: every task waiting for review. With *To do*, **Also unassigned tasks**
+makes it take tasks nobody is assigned to, as the planner does.
 
-<ResponseField name="Allowed tools">
-  Claude Code tool rules, such as `Read`, `Edit` or `Bash(npm *)`. Type one and press <kbd>Enter</kbd>, or click a
-  suggestion. The board's own MCP tools are always allowed, so you don't list them.
-</ResponseField>
+#### Model
 
-<ResponseField name="Limits per run">
-  **Max time** in minutes (1 to 240), **Max spend** in dollars (more than 0, up to 100, or empty for no per-run
-  limit) and **Attempts** (1 to 10): how many runs may end without moving the task on before the task is moved to
-  *Blocked*.
-</ResponseField>
+Sonnet, Opus, Haiku, or *Default* to use whatever the `claude` CLI uses by default.
 
-<ResponseField name="Role (Advanced)">
-  Defaults to the name. Tasks assigned to the role also go to this agent, so several agents can share one.
-</ResponseField>
+#### Instructions
+
+The role prompt, appended to the system prompt of every run. Say how the agent should work and how it should finish:
+which status to set and what to write in the note. The task itself, the thread and the rules for the kind of run are
+added by the runner; you don't need to repeat them.
+
+#### Permissions
+
+- **Ask** (`default`): only the allowed tools below; everything else is denied, because nobody is there to approve it.
+- **Edit files** (`acceptEdits`): may also edit files in its directory.
+- **Plan only** (`plan`): reads and proposes, changes nothing.
+
+Skipping permissions entirely (`bypassPermissions`) is not offered: agents run unattended.
+
+#### Allowed tools
+
+Claude Code tool rules, such as `Read`, `Edit` or `Bash(npm *)`. Type one and press <kbd>Enter</kbd>, or click a
+suggestion. The board's own MCP tools are always allowed, so you don't list them.
+
+#### Limits per run
+
+**Max time** in minutes (1 to 240), **Max spend** in dollars (more than 0, up to 100, or empty for no per-run
+limit) and **Attempts** (1 to 10): how many runs may end without moving the task on before the task is moved to
+*Blocked*.
+
+#### Role (Advanced)
+
+Defaults to the name. Tasks assigned to the role also go to this agent, so several agents can share one.
 
 Saving writes `agents/<name>.md` and the runner picks it up straight away. **Delete** removes the file; an agent with
 a run in progress cannot be deleted until you stop the run.

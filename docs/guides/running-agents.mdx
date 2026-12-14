@@ -15,21 +15,21 @@ left it across restarts.
 
 ## Limits
 
-<ResponseField name="At once (concurrency)" type="1 to 8 · default 2">
-  How many runs may be active at the same time, across all agents. Each agent runs one thing at a time regardless.
-  Set it in **Settings**.
-</ResponseField>
+#### At once (concurrency) <span className="text-sm font-normal opacity-60">· 1 to 8 · default 2</span>
 
-<ResponseField name="Daily budget" type="USD · default $10">
-  Today's spend is the sum of the cost of every run started since local midnight. Once it reaches the budget, no new
-  run starts until the next day or until you raise the budget; runs already going are not stopped. The activity feed
-  records when the budget is reached. Set it in **Settings**.
-</ResponseField>
+How many runs may be active at the same time, across all agents. Each agent runs one thing at a time regardless.
+Set it in **Settings**.
 
-<ResponseField name="Per agent and run" type="agent file">
-  Each agent has a timeout (`timeout_min`), an optional spend limit per run (`max_budget_usd`, passed to `claude` as
-  `--max-budget-usd`) and a number of attempts (`max_attempts`). See [Agent files](/reference/agent-files).
-</ResponseField>
+#### Daily budget <span className="text-sm font-normal opacity-60">· USD · default $10</span>
+
+Today's spend is the sum of the cost of every run started since local midnight. Once it reaches the budget, no new
+run starts until the next day or until you raise the budget; runs already going are not stopped. The activity feed
+records when the budget is reached. Set it in **Settings**.
+
+#### Per agent and run <span className="text-sm font-normal opacity-60">· agent file</span>
+
+Each agent has a timeout (`timeout_min`), an optional spend limit per run (`max_budget_usd`, passed to `claude` as
+`--max-budget-usd`) and a number of attempts (`max_attempts`). See [Agent files](/reference/agent-files).
 
 The cost of each run is the `total_cost_usd` that the `claude` CLI reports at the end of the run. A run that did not
 report a cost counts as zero.
