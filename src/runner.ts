@@ -2,7 +2,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { AGENTS_DIR, type AgentConfig, loadAgents } from "./agents.ts";
+import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor } from "./agents.ts";
 import * as board from "./db.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -41,11 +41,52 @@ export const getAgents = () => (agents = loadAgents(AGENTS_DIR));
 export const liveRuns = () => [...live.values()].map((l) => l.run);
 const busy = (name: string) => [...live.values()].some((l) => l.agent.name === name);
 
-// ---------- log parsing (stream-json → readable lines) ----------
+// ---------- log parsing (claude stream-json or codex exec --json → readable lines) ----------
 
 export interface LogLine {
   kind: "init" | "text" | "tool" | "result" | "error" | "stderr";
   text: string;
+}
+
+const clip = (s: string, n = 300) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const commandText = (c: unknown) => (Array.isArray(c) ? c.join(" ") : String(c ?? ""));
+
+/** Codex `exec --json` events. Returns undefined for lines that are not Codex events. */
+function parseCodex(j: any): LogLine | null | undefined {
+  const it = j.item ?? {};
+  switch (j.type) {
+    case "board.start":
+      return { kind: "init", text: `codex · model ${j.model ?? "default"} · sandbox ${j.sandbox}` };
+    case "thread.started":
+      return { kind: "init", text: `thread ${j.thread_id}` };
+    case "turn.started":
+    case "item.updated":
+      return null;
+    case "item.started":
+      if (it.type === "command_execution") return { kind: "tool", text: `$ ${clip(commandText(it.command))}` };
+      if (it.type === "mcp_tool_call")
+        return { kind: "tool", text: `${it.server === "board" ? "board" : it.server}.${it.tool} ${clip(JSON.stringify(it.arguments ?? {}))}` };
+      if (it.type === "web_search") return { kind: "tool", text: `web_search ${clip(String(it.query ?? ""))}` };
+      return null;
+    case "item.completed":
+      if (it.type === "agent_message") return it.text?.trim() ? { kind: "text", text: it.text.trim() } : null;
+      if (it.type === "command_execution" && it.exit_code != null && it.exit_code !== 0)
+        return { kind: "error", text: `exit ${it.exit_code}: ${clip(String(it.aggregated_output ?? "").trim(), 500)}` };
+      if (it.type === "mcp_tool_call" && it.status === "failed")
+        return { kind: "error", text: `${it.tool}: ${clip(String(it.error?.message ?? "failed"), 500)}` };
+      if (it.type === "file_change") return { kind: "tool", text: `edit ${(it.changes ?? []).map((c: any) => c.path).join(", ")}` };
+      if (it.type === "error") return { kind: "error", text: clip(String(it.message ?? ""), 500) };
+      return null;
+    case "turn.completed": {
+      const u = j.usage ?? {};
+      return { kind: "result", text: `completed · ${u.input_tokens ?? "?"} tokens in, ${u.output_tokens ?? "?"} out` };
+    }
+    case "turn.failed":
+      return { kind: "error", text: `failed: ${clip(String(j.error?.message ?? ""), 500)}` };
+    case "error":
+      return { kind: "stderr", text: clip(String(j.message ?? ""), 500) };
+  }
+  return undefined;
 }
 
 export function parseLine(line: string): LogLine | null {
@@ -56,6 +97,8 @@ export function parseLine(line: string): LogLine | null {
     return line.trim() ? { kind: "stderr", text: line } : null;
   }
   if (j.type === "stderr") return { kind: "stderr", text: j.text };
+  const codex = parseCodex(j);
+  if (codex !== undefined) return codex;
   if (j.type === "system" && j.subtype === "init") return { kind: "init", text: `session ${j.session_id} · model ${j.model}` };
   if (j.type === "assistant") {
     const parts: string[] = [];
@@ -168,8 +211,7 @@ function typeNotes(kind: board.Run["kind"], type: board.TaskType) {
 
 function buildPrompt(kind: board.Run["kind"], agent: AgentConfig, taskId: number, workdir: string, wakeMsg?: board.Message) {
   const common = `You are agent "${agent.name}" (role: ${agent.role}) on a shared task board, reachable through the "board" MCP tools.
-Your working directory is ${workdir}. Only modify files inside it.
-Run one command per Bash call: a command chained with ;, && or | needs every part to be allowed, or it is denied.
+Your working directory is ${workdir}. Only modify files inside it.${agent.engine === "claude" ? "\nRun one command per Bash call: a command chained with ;, && or | needs every part to be allowed, or it is denied." : ""}
 
 ${describe(taskId)}
 ${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}`;
@@ -207,24 +249,14 @@ function mcpConfigFor(agent: AgentConfig) {
   return file;
 }
 
-function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wakeMsg?: board.Message) {
-  let workdir: string;
-  try {
-    workdir = prepareWorkdir(board.getTask(taskId) as board.Task);
-  } catch (e) {
-    const msg = (e as Error).message;
-    if (kind !== "mention") board.releaseTask(taskId, agent.name, `cannot prepare workdir: ${msg}`, { countAttempt: true, maxAttempts: 1 });
-    else board.addMessage(taskId, "system", `cannot wake ${agent.name}: ${msg}`);
-    return;
-  }
-  const session_id = randomUUID();
-  mkdirSync(LOG_DIR, { recursive: true });
-  const log_path = join(LOG_DIR, `task-${taskId}-${agent.name}-${Date.now()}.jsonl`);
-  const run = board.createRun({ task_id: taskId, agent: agent.name, kind, workdir, log_path, session_id });
+const boardUrl = (agent: AgentConfig) =>
+  `http://127.0.0.1:${port}/mcp?agent=${encodeURIComponent(agent.name)}&role=${encodeURIComponent(agent.role)}`;
 
+/** `claude -p`, isolated from the person's own Claude Code setup. */
+function claudeCommand(agent: AgentConfig, prompt: string, session_id: string) {
   const args = [
     "-p",
-    buildPrompt(kind, agent, taskId, workdir, wakeMsg),
+    prompt,
     "--output-format",
     "stream-json",
     "--verbose",
@@ -246,12 +278,80 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   if (agent.prompt) args.push("--append-system-prompt", agent.prompt);
   if (agent.model) args.push("--model", agent.model);
   if (agent.max_budget_usd) args.push("--max-budget-usd", String(agent.max_budget_usd));
+  return { bin: "claude", args };
+}
+
+/** The git directory a worktree commits into, when it lives outside the workdir. */
+function gitCommonDir(workdir: string): string | null {
+  try {
+    const dir = execFileSync("git", ["-C", workdir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim();
+    return dir && !dir.startsWith(`${workdir}/`) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `codex exec`, isolated from the person's own config.toml (their login still works). Commands run in the agent's
+ * sandbox without asking anyone, and the board's MCP tools are approved, since nobody is there to approve them.
+ */
+export function codexCommand(agent: AgentConfig, prompt: string, workdir: string, url: string, gitDir: string | null) {
+  const sandbox = sandboxFor(agent);
+  const args = [
+    "exec",
+    "--json",
+    "--ignore-user-config",
+    "--skip-git-repo-check",
+    "--sandbox",
+    sandbox,
+    "--cd",
+    workdir,
+    "-c",
+    'approval_policy="never"',
+    "-c",
+    `mcp_servers.board.url=${JSON.stringify(url)}`,
+    "-c",
+    'mcp_servers.board.default_tools_approval_mode="approve"',
+  ];
+  // a worktree's commits go to the main repository's .git, outside the workdir
+  if (sandbox === "workspace-write" && gitDir) args.push("--add-dir", gitDir);
+  if (agent.model) args.push("--model", agent.model);
+  // codex has no separate system prompt flag: the role prompt goes first
+  args.push(agent.prompt ? `${agent.prompt}\n\n---\n\n${prompt}` : prompt);
+  return { bin: "codex", args, sandbox };
+}
+
+function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wakeMsg?: board.Message) {
+  let workdir: string;
+  try {
+    workdir = prepareWorkdir(board.getTask(taskId) as board.Task);
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (kind !== "mention") board.releaseTask(taskId, agent.name, `cannot prepare workdir: ${msg}`, { countAttempt: true, maxAttempts: 1 });
+    else board.addMessage(taskId, "system", `cannot wake ${agent.name}: ${msg}`);
+    return;
+  }
+  const session_id = randomUUID();
+  mkdirSync(LOG_DIR, { recursive: true });
+  const log_path = join(LOG_DIR, `task-${taskId}-${agent.name}-${Date.now()}.jsonl`);
+  const run = board.createRun({ task_id: taskId, agent: agent.name, kind, workdir, log_path, session_id });
+
+  const prompt = buildPrompt(kind, agent, taskId, workdir, wakeMsg);
+  const cmd =
+    agent.engine === "codex"
+      ? codexCommand(agent, prompt, workdir, boardUrl(agent), gitCommonDir(workdir))
+      : claudeCommand(agent, prompt, session_id);
 
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
 
-  const proc = spawn("claude", args, { cwd: workdir, env, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawn(cmd.bin, cmd.args, { cwd: workdir, env, stdio: ["ignore", "pipe", "pipe"] });
   const out = createWriteStream(log_path, { flags: "a" });
+  if ("sandbox" in cmd) {
+    const start = { type: "board.start", engine: "codex", model: agent.model ?? null, sandbox: cmd.sandbox };
+    out.write(`${JSON.stringify(start)}\n`);
+    board.emitLive("run.output", { run_id: run.id, task_id: taskId, ...parseLine(JSON.stringify(start))! });
+  }
   const l: Live = { run, proc, agent, timers: [] };
   live.set(run.id, l);
   board.updateRun(run.id, { pid: proc.pid ?? null });
@@ -272,6 +372,10 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
           cost = j.total_cost_usd ?? null;
           summary = String(j.result ?? j.subtype ?? "").slice(0, 2000);
         }
+        // codex reports tokens, not cost: its runs have no cost and do not count towards the daily budget
+        if (j.type === "thread.started" && j.thread_id) board.updateRun(run.id, { session_id: String(j.thread_id) });
+        if (j.type === "item.completed" && j.item?.type === "agent_message" && j.item.text) summary = String(j.item.text).slice(0, 2000);
+        if (j.type === "turn.failed") summary = `failed: ${String(j.error?.message ?? "").slice(0, 1990)}`;
       } catch {}
       const parsed = parseLine(line);
       if (parsed) board.emitLive("run.output", { run_id: run.id, task_id: taskId, ...parsed });

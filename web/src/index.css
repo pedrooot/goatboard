@@ -2292,3 +2292,7 @@ code {
     display: none;
   }
 }
+
+.plain-input.model-input {
+  width: 230px;
+}

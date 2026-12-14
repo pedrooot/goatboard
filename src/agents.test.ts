@@ -22,6 +22,32 @@ const tester = {
   prompt: "You write tests.\n\n---\nA rule after a separator line.",
 };
 
+describe("engines", () => {
+  test("claude by default; codex keeps its sandbox; danger-full-access is refused", () => {
+    assert.equal(validateAgent({ name: "x1" }).engine, "claude");
+    const c = validateAgent({ name: "x1", engine: "codex", sandbox: "read-only" });
+    assert.equal(c.engine, "codex");
+    assert.equal(c.sandbox, "read-only");
+    assert.equal(validateAgent({ name: "x1", sandbox: "read-only" }).sandbox, undefined, "sandbox only applies to codex");
+    assert.equal(validateAgent({ name: "x1", engine: "codex", max_budget_usd: 2 }).max_budget_usd, undefined, "codex has no spend limit");
+    assert.throws(() => validateAgent({ name: "x1", engine: "gemini" as "codex" }), /engine/);
+    assert.throws(() => validateAgent({ name: "x1", engine: "codex", sandbox: "danger-full-access" as "read-only" }), /sandbox/);
+  });
+
+  test("engine and sandbox survive a save and reload", () => {
+    const d = mkdtempSync(join(tmpdir(), "agents-"));
+    try {
+      saveAgent(d, { name: "cx", engine: "codex", sandbox: "workspace-write", model: "gpt-x" });
+      const [a] = loadAgents(d);
+      assert.equal(a.engine, "codex");
+      assert.equal(a.sandbox, "workspace-write");
+      assert.match(serializeAgent(validateAgent({ name: "cl" })), /^(?![\s\S]*engine:)/, "claude agents keep their files unchanged");
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("validateAgent", () => {
   test("fills the defaults", () => {
     const a = validateAgent({ name: "Docs" });

@@ -20,7 +20,7 @@ label, not authentication.
 
 ## What an agent can do
 
-Each run is `claude -p` with:
+A Claude Code run is `claude -p` with:
 
 - **The agent's permission mode.** `default` allows only the listed tools, `acceptEdits` also allows editing files,
   `plan` only reads and proposes. In a non-interactive run anything not allowed is denied, because nobody is there to
@@ -34,7 +34,11 @@ Each run is `claude -p` with:
 - **A working directory**: a dedicated git worktree when the task is on a repository. Agents are told to stay inside
   it; what actually limits them is the permission mode and the tools.
 
-The agent editor cannot set `bypassPermissions`, and checks every value before it writes an agent file. Files edited by
+A Codex run is `codex exec` with the agent's sandbox (`read-only` or `workspace-write`), commands never put to
+anyone for approval, the board's MCP server as the only one, and your `~/.codex/config.toml` ignored. See
+[Codex agents](/guides/codex).
+
+The agent editor cannot set `bypassPermissions` or Codex's `danger-full-access`, and checks every value before it writes an agent file. Files edited by
 hand are read as they are.
 
 ## What is up to you
