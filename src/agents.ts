@@ -30,6 +30,13 @@ export interface AgentConfig {
 
 /** Permission modes the editor may set. bypassPermissions is left out on purpose: agents run unattended. */
 export const PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
+/**
+ * What an allowed tool may look like: a tool name, optionally with a rule in parentheses, such as
+ * `Read`, `mcp__board` or `Bash(npm test*)`. Anything else, above all a value starting with `-`,
+ * could reach `claude` as a command-line flag.
+ */
+export const TOOL_PATTERN = /^[A-Za-z_][\w-]*(\([^\r\n,]+\))?$/;
+
 /** The CLIs an agent can run on: Claude Code (`claude -p`) or OpenAI Codex (`codex exec`). */
 export const ENGINES = ["claude", "codex"] as const;
 export type Engine = (typeof ENGINES)[number];
@@ -62,9 +69,10 @@ function parse(file: string): AgentConfig {
     description: fm.description || "",
     picks: fm.picks === "review" ? "review" : "todo",
     unassigned: bool(fm.unassigned, false),
-    engine: fm.engine === "codex" ? "codex" : "claude",
+    // raw values: validateAgent rejects anything that is not a known engine or sandbox
+    engine: (fm.engine || "claude") as Engine,
     model: fm.model || undefined,
-    sandbox: (SANDBOXES as readonly string[]).includes(fm.sandbox) ? (fm.sandbox as Sandbox) : undefined,
+    sandbox: (fm.sandbox || undefined) as Sandbox | undefined,
     permission_mode: fm.permission_mode || "acceptEdits",
     allowed_tools: (fm.allowed_tools || "")
       .split(",")
@@ -79,16 +87,28 @@ function parse(file: string): AgentConfig {
   };
 }
 
+/**
+ * Reads every agent file. Files edited by hand get the same checks as the agent editor: one that
+ * fails them is skipped with an error in the log, so it never reaches the runner.
+ */
 export function loadAgents(dir: string): AgentConfig[] {
   if (!existsSync(dir)) return [];
   const out: AgentConfig[] = [];
   for (const f of readdirSync(dir)
     .filter((f) => f.endsWith(".md"))
     .sort()) {
+    const file = join(dir, f);
     try {
-      out.push(parse(join(dir, f)));
+      const parsed = parse(file);
+      let checked: AgentInput;
+      try {
+        checked = validateAgent(parsed);
+      } catch (e) {
+        throw new Error(`${file}: ${(e as Error).message}`);
+      }
+      out.push({ ...checked, file });
     } catch (e) {
-      console.error(`[agents] ${(e as Error).message}`);
+      console.error(`[agents] skipped: ${(e as Error).message}`);
     }
   }
   return out;
@@ -133,6 +153,7 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
   const tools = (Array.isArray(input.allowed_tools) ? input.allowed_tools : []).map((t) => str(t)).filter(Boolean);
   for (const t of tools) {
     if (/[,\r\n]/.test(t) || t.length > 120) throw new Error(`allowed tool "${t}" may not contain commas or newlines`);
+    if (!TOOL_PATTERN.test(t)) throw new Error(`allowed tool "${t}" must be a tool name such as Read or Bash(npm test*)`);
   }
 
   let max_budget_usd: number | undefined;

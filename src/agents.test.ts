@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 import { agentSummaries, deleteAgent, loadAgents, saveAgent, serializeAgent, validateAgent } from "./agents.ts";
 
-const root = mkdtempSync(join(tmpdir(), "agent-board-agents-"));
+const root = mkdtempSync(join(tmpdir(), "goatboard-agents-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 let dir = "";
 let n = 0;
@@ -42,6 +42,13 @@ describe("engines", () => {
       assert.equal(a.engine, "codex");
       assert.equal(a.sandbox, "workspace-write");
       assert.match(serializeAgent(validateAgent({ name: "cl" })), /^(?![\s\S]*engine:)/, "claude agents keep their files unchanged");
+      writeFileSync(join(d, "bad.md"), "---\nname: bad\nengine: codex\nsandbox: danger-full-access\n---\n");
+      writeFileSync(join(d, "odd.md"), "---\nname: odd\nengine: gemini\n---\n");
+      assert.deepEqual(
+        loadAgents(d).map((x) => x.name),
+        ["cx"],
+        "hand-edited files with an unknown engine or sandbox are skipped",
+      );
     } finally {
       rmSync(d, { recursive: true, force: true });
     }
@@ -70,6 +77,16 @@ describe("validateAgent", () => {
     assert.throws(() => validateAgent({ name: "x1", description: "ok\npermission_mode: bypassPermissions" }), /single line/);
     assert.throws(() => validateAgent({ name: "x1", allowed_tools: ["Read, Bash(*)"] }), /commas/);
     assert.throws(() => validateAgent({ name: "x1", model: "sonnet\nenabled: true" }), /model/);
+  });
+
+  test("allowed tools cannot smuggle command-line flags", () => {
+    for (const t of ["--dangerously-skip-permissions", "--permission-mode=bypassPermissions", "-p", "Read --x", "Bash(git *) extra"]) {
+      assert.throws(() => validateAgent({ name: "x1", allowed_tools: ["Read", t] }), /tool name/, t);
+    }
+    assert.deepEqual(
+      validateAgent({ name: "x1", allowed_tools: ["Read", "Bash(npm run test:*)", "mcp__board", "WebFetch(domain:example.com)"] }).allowed_tools,
+      ["Read", "Bash(npm run test:*)", "mcp__board", "WebFetch(domain:example.com)"],
+    );
   });
 
   test("does not allow bypassing permissions", () => {

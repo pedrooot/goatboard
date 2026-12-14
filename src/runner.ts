@@ -1,8 +1,10 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor } from "./agents.ts";
+import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor, TOOL_PATTERN } from "./agents.ts";
+import { issueRunToken, revokeRunToken, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -10,6 +12,108 @@ const LOG_DIR = join(ROOT, "logs");
 const WORKTREES = join(ROOT, ".worktrees");
 const WORKSPACES = join(ROOT, "workspaces");
 const MAX_MENTION_RUNS = 5;
+/** Mention runs one agent may have in an hour, across all tasks: agents cannot keep each other awake. */
+export const MAX_MENTION_RUNS_PER_HOUR = 20;
+/** How long a run gets to stop after SIGTERM before it is killed. */
+const KILL_GRACE_MS = 5_000;
+
+/**
+ * Tools no agent gets, whatever its allowed tools say. `git config`, `git -c` and `git -C <dir> config` can set hooks,
+ * fsmonitor or aliases that run commands, in the repository's shared config; `.claude/` holds the
+ * settings (hooks, permissions) that the next run in the same worktree would load.
+ */
+const DENIED_TOOLS = [
+  "Bash(git config*)",
+  "Bash(git -c*)",
+  "Bash(git -C*)",
+  "Edit(.claude/**)",
+  "Write(.claude/**)",
+  // the board token is the person's key to the board; logs hold other runs' tokens and transcripts
+  `Read(/${resolve(TOKEN_FILE)})`,
+  `Read(/${LOG_DIR}/**)`,
+];
+
+/** git for the runner itself: repository hooks and fsmonitor never run with the runner's rights. */
+const git = (args: string[], opts: Parameters<typeof execFileSync>[2] = { stdio: "ignore" }) =>
+  execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], opts);
+
+/** Logs hold every tool result of a run, so only the board's own user may read them. */
+function ensureLogDir() {
+  mkdirSync(LOG_DIR, { recursive: true, mode: 0o700 });
+  try {
+    chmodSync(LOG_DIR, 0o700);
+  } catch {}
+}
+
+/**
+ * The environment agents run with: what `claude`, git and test tools need, not every secret the
+ * server was started with. Add more variable names, comma-separated, in BOARD_AGENT_ENV.
+ */
+const ENV_NAMES = new Set([
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "LANG",
+  "LANGUAGE",
+  "TERM",
+  "COLORTERM",
+  "NO_COLOR",
+  "TZ",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  // Windows
+  "SYSTEMROOT",
+  "SYSTEMDRIVE",
+  "WINDIR",
+  "COMSPEC",
+  "PATHEXT",
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "PROGRAMDATA",
+]);
+const ENV_PREFIXES = ["LC_", "XDG_", "ANTHROPIC_"];
+/** What codex needs on top: its home and login (CODEX_HOME, CODEX_API_KEY), and OpenAI's (OPENAI_API_KEY…). */
+const CODEX_ENV_PREFIXES = ["CODEX_", "OPENAI_"];
+export function agentEnv(source: NodeJS.ProcessEnv = process.env, engine: AgentConfig["engine"] = "claude"): NodeJS.ProcessEnv {
+  const extra = new Set(
+    (source.BOARD_AGENT_ENV ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(source)) {
+    const prefixes = engine === "codex" ? [...ENV_PREFIXES, ...CODEX_ENV_PREFIXES] : ENV_PREFIXES;
+    if (ENV_NAMES.has(k) || extra.has(k) || prefixes.some((p) => k.startsWith(p))) env[k] = v;
+  }
+  return env;
+}
+
+/** Signals a run and everything it started (its process group), not just the `claude` process. */
+function signalRun(proc: ChildProcess, sig: NodeJS.Signals) {
+  if (proc.pid && process.platform !== "win32") {
+    try {
+      process.kill(-proc.pid, sig);
+      return;
+    } catch {}
+  }
+  try {
+    proc.kill(sig);
+  } catch {}
+}
 
 export interface RunnerSettings {
   enabled: boolean;
@@ -20,6 +124,9 @@ const DEFAULTS: RunnerSettings = { enabled: false, concurrency: 2, daily_budget_
 
 export const getSettings = (): RunnerSettings => ({ ...DEFAULTS, ...board.getSetting<Partial<RunnerSettings>>("runner", {}) });
 export const setSettings = (patch: Partial<RunnerSettings>) => {
+  for (const k of ["concurrency", "daily_budget_usd"] as const) {
+    if (patch[k] != null && !Number.isFinite(patch[k])) throw new board.BoardError(`${k} must be a number`);
+  }
   const next = { ...getSettings(), ...patch };
   board.setSetting("runner", next);
   return next;
@@ -39,6 +146,9 @@ let lastBudgetWarn = 0;
 
 export const getAgents = () => (agents = loadAgents(AGENTS_DIR));
 export const liveRuns = () => [...live.values()].map((l) => l.run);
+const lastMentionWarn = new Map<string, number>();
+/** Mention runs this agent started in the last hour, on any task. */
+export const mentionRunsLastHour = (agent: string) => board.countRuns(agent, "mention", Date.now() - 60 * 60_000);
 const busy = (name: string) => [...live.values()].some((l) => l.agent.name === name);
 
 // ---------- log parsing (claude stream-json or codex exec --json → readable lines) ----------
@@ -53,7 +163,7 @@ const commandText = (c: unknown) => (Array.isArray(c) ? c.join(" ") : String(c ?
 
 /** Codex `exec --json` events. Returns undefined for lines that are not Codex events. */
 function parseCodex(j: any): LogLine | null | undefined {
-  const it = j.item ?? {};
+  const it = j.item && typeof j.item === "object" ? j.item : {};
   switch (j.type) {
     case "board.start":
       return { kind: "init", text: `codex · model ${j.model ?? "default"} · sandbox ${j.sandbox}` };
@@ -89,6 +199,7 @@ function parseCodex(j: any): LogLine | null | undefined {
   return undefined;
 }
 
+/** Turns one line of a run's output into something readable. Never throws: the output is the agent's. */
 export function parseLine(line: string): LogLine | null {
   let j: any;
   try {
@@ -96,17 +207,28 @@ export function parseLine(line: string): LogLine | null {
   } catch {
     return line.trim() ? { kind: "stderr", text: line } : null;
   }
-  if (j.type === "stderr") return { kind: "stderr", text: j.text };
+  if (!j || typeof j !== "object") return null;
+  try {
+    return describeLine(j);
+  } catch {
+    return null;
+  }
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+function describeLine(j: any): LogLine | null {
+  if (j.type === "stderr") return { kind: "stderr", text: str(j.text) };
   const codex = parseCodex(j);
   if (codex !== undefined) return codex;
   if (j.type === "system" && j.subtype === "init") return { kind: "init", text: `session ${j.session_id} · model ${j.model}` };
   if (j.type === "assistant") {
     const parts: string[] = [];
     for (const c of j.message?.content ?? []) {
-      if (c.type === "text" && c.text.trim()) parts.push(c.text.trim());
-      if (c.type === "tool_use") {
-        const input = JSON.stringify(c.input);
-        return { kind: "tool", text: `${c.name.replace(/^mcp__board__/, "board.")} ${input.length > 300 ? `${input.slice(0, 300)}…` : input}` };
+      if (c?.type === "text" && str(c.text).trim()) parts.push(str(c.text).trim());
+      if (c?.type === "tool_use") {
+        const input = JSON.stringify(c.input) ?? "";
+        return { kind: "tool", text: `${str(c.name).replace(/^mcp__board__/, "board.")} ${input.length > 300 ? `${input.slice(0, 300)}…` : input}` };
       }
     }
     return parts.length ? { kind: "text", text: parts.join("\n") } : null;
@@ -117,7 +239,7 @@ export function parseLine(line: string): LogLine | null {
     return null;
   }
   if (j.type === "result") {
-    const cost = j.total_cost_usd != null ? ` · $${j.total_cost_usd.toFixed(3)}` : "";
+    const cost = typeof j.total_cost_usd === "number" ? ` · $${j.total_cost_usd.toFixed(3)}` : "";
     return { kind: j.is_error ? "error" : "result", text: `${j.subtype}${cost} · ${j.num_turns ?? "?"} turns\n${j.result ?? ""}`.trim() };
   }
   return null;
@@ -141,7 +263,7 @@ function rootTask(id: number): board.Task {
 
 const isGit = (dir: string) => {
   try {
-    execFileSync("git", ["-C", dir, "rev-parse", "--is-inside-work-tree"], { stdio: "ignore" });
+    git(["-C", dir, "rev-parse", "--is-inside-work-tree"]);
     return true;
   } catch {
     return false;
@@ -157,8 +279,9 @@ function prepareWorkdir(task: board.Task): string {
     mkdirSync(dir, { recursive: true });
     return dir;
   }
-  const abs = resolve(repo.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"));
+  const abs = resolve(repo.replace(/^~(?=\/|$)/, homedir()));
   if (!existsSync(abs)) throw new Error(`workdir does not exist: ${abs}`);
+  if (abs === resolve("/") || abs === resolve(homedir())) throw new Error(`workdir may not be ${abs}: pick a project folder`);
   if (!isGit(abs)) return abs;
   const dir = join(WORKTREES, `${basename(abs)}-task-${root.id}`);
   if (existsSync(dir)) return dir;
@@ -166,11 +289,11 @@ function prepareWorkdir(task: board.Task): string {
   const branch = `board/task-${root.id}`;
   let branchExists = true;
   try {
-    execFileSync("git", ["-C", abs, "rev-parse", "--verify", "--quiet", branch], { stdio: "ignore" });
+    git(["-C", abs, "rev-parse", "--verify", "--quiet", branch]);
   } catch {
     branchExists = false;
   }
-  execFileSync("git", ["-C", abs, "worktree", "add", ...(branchExists ? [dir, branch] : ["-b", branch, dir])], { stdio: "pipe" });
+  git(["-C", abs, "worktree", "add", ...(branchExists ? [dir, branch] : ["-b", branch, dir])], { stdio: "pipe" });
   return dir;
 }
 
@@ -220,8 +343,7 @@ ${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}`;
 You have already claimed task #${taskId} (it is in_progress and assigned to you).
 Do the work. Post brief progress comments with board.comment when useful.
 When you finish, call board.update_task on #${taskId} with the right status and a note:
-- "review" when the work is done and should be reviewed,
-- "done" only if nothing needs review (e.g. pure planning),
+- "review" when the work is done (a reviewer marks it done),
 - "blocked" if you need input: also comment mentioning @human (or another agent) with a concrete question.
 Never end your turn with the task still in_progress.`;
   if (kind === "review")
@@ -241,19 +363,17 @@ Do only what the message asks for; do not claim or change the task's status unle
 
 // ---------- launching ----------
 
-function mcpConfigFor(agent: AgentConfig) {
-  mkdirSync(LOG_DIR, { recursive: true });
-  const file = join(LOG_DIR, `mcp-${agent.name}.json`);
-  const url = `http://127.0.0.1:${port}/mcp?agent=${encodeURIComponent(agent.name)}&role=${encodeURIComponent(agent.role)}`;
-  writeFileSync(file, JSON.stringify({ mcpServers: { board: { type: "http", url } } }, null, 2));
+/** The run's MCP config: the board's URL and a token that makes this run its agent, and nothing else. */
+function mcpConfigFor(runId: number, token: string) {
+  ensureLogDir();
+  const file = join(LOG_DIR, `mcp-run-${runId}.json`);
+  const server = { type: "http", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${token}` } };
+  writeFileSync(file, JSON.stringify({ mcpServers: { board: server } }, null, 2), { mode: 0o600 });
   return file;
 }
 
-const boardUrl = (agent: AgentConfig) =>
-  `http://127.0.0.1:${port}/mcp?agent=${encodeURIComponent(agent.name)}&role=${encodeURIComponent(agent.role)}`;
-
 /** `claude -p`, isolated from the person's own Claude Code setup. */
-function claudeCommand(agent: AgentConfig, prompt: string, session_id: string) {
+function claudeCommand(agent: AgentConfig, prompt: string, session_id: string, mcpConfig: string) {
   const args = [
     "-p",
     prompt,
@@ -263,7 +383,7 @@ function claudeCommand(agent: AgentConfig, prompt: string, session_id: string) {
     "--session-id",
     session_id,
     "--mcp-config",
-    mcpConfigFor(agent),
+    mcpConfig,
     // isolate the agent from the person's own Claude Code setup: only the board's MCP server, no user settings
     // (plugins and hooks enabled there), no skills or slash commands. The repository's own settings still apply.
     "--strict-mcp-config",
@@ -272,8 +392,11 @@ function claudeCommand(agent: AgentConfig, prompt: string, session_id: string) {
     "--disable-slash-commands",
     "--permission-mode",
     agent.permission_mode,
+    // agents.ts already checks the tools; filtering again keeps anything shaped like a flag out of argv
     "--allowedTools",
-    ...new Set(["mcp__board", ...agent.allowed_tools]),
+    ...new Set(["mcp__board", ...agent.allowed_tools.filter((t) => TOOL_PATTERN.test(t))]),
+    "--disallowedTools",
+    ...DENIED_TOOLS,
   ];
   if (agent.prompt) args.push("--append-system-prompt", agent.prompt);
   if (agent.model) args.push("--model", agent.model);
@@ -284,7 +407,7 @@ function claudeCommand(agent: AgentConfig, prompt: string, session_id: string) {
 /** The git directory a worktree commits into, when it lives outside the workdir. */
 function gitCommonDir(workdir: string): string | null {
   try {
-    const dir = execFileSync("git", ["-C", workdir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).trim();
+    const dir = String(git(["-C", workdir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" })).trim();
     return dir && !dir.startsWith(`${workdir}/`) ? dir : null;
   } catch {
     return null;
@@ -294,7 +417,9 @@ function gitCommonDir(workdir: string): string | null {
 /**
  * `codex exec`, isolated from the person's own config.toml (their login still works). Commands run in the agent's
  * sandbox without asking anyone, and the board's MCP tools are approved, since nobody is there to approve them.
+ * The run token reaches codex in the CODEX_TOKEN_ENV variable, never on the command line.
  */
+export const CODEX_TOKEN_ENV = "BOARD_RUN_TOKEN";
 export function codexCommand(agent: AgentConfig, prompt: string, workdir: string, url: string, gitDir: string | null) {
   const sandbox = sandboxFor(agent);
   const args = [
@@ -310,6 +435,8 @@ export function codexCommand(agent: AgentConfig, prompt: string, workdir: string
     'approval_policy="never"',
     "-c",
     `mcp_servers.board.url=${JSON.stringify(url)}`,
+    "-c",
+    `mcp_servers.board.bearer_token_env_var="${CODEX_TOKEN_ENV}"`,
     "-c",
     'mcp_servers.board.default_tools_approval_mode="approve"',
   ];
@@ -332,21 +459,24 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     return;
   }
   const session_id = randomUUID();
-  mkdirSync(LOG_DIR, { recursive: true });
+  ensureLogDir();
   const log_path = join(LOG_DIR, `task-${taskId}-${agent.name}-${Date.now()}.jsonl`);
   const run = board.createRun({ task_id: taskId, agent: agent.name, kind, workdir, log_path, session_id });
+  const token = issueRunToken({ agent: agent.name, role: agent.role, run_id: run.id });
+  const mcpConfig = agent.engine === "claude" ? mcpConfigFor(run.id, token) : null;
 
   const prompt = buildPrompt(kind, agent, taskId, workdir, wakeMsg);
   const cmd =
     agent.engine === "codex"
-      ? codexCommand(agent, prompt, workdir, boardUrl(agent), gitCommonDir(workdir))
-      : claudeCommand(agent, prompt, session_id);
+      ? codexCommand(agent, prompt, workdir, `http://127.0.0.1:${port}/mcp`, gitCommonDir(workdir))
+      : claudeCommand(agent, prompt, session_id, mcpConfig!);
 
-  const env = { ...process.env };
-  for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
-
-  const proc = spawn(cmd.bin, cmd.args, { cwd: workdir, env, stdio: ["ignore", "pipe", "pipe"] });
-  const out = createWriteStream(log_path, { flags: "a" });
+  const env = agentEnv(process.env, agent.engine);
+  // codex sends this as `Authorization: Bearer …` to the board (bearer_token_env_var): kept out of argv
+  if (agent.engine === "codex") env[CODEX_TOKEN_ENV] = token;
+  // its own process group, so stopping a run also stops what it started (test servers, shells)
+  const proc = spawn(cmd.bin, cmd.args, { cwd: workdir, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+  const out = createWriteStream(log_path, { flags: "a", mode: 0o600 });
   if ("sandbox" in cmd) {
     const start = { type: "board.start", engine: "codex", model: agent.model ?? null, sandbox: cmd.sandbox };
     out.write(`${JSON.stringify(start)}\n`);
@@ -368,8 +498,8 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
       buf = buf.slice(i + 1);
       try {
         const j = JSON.parse(line);
-        if (j.type === "result") {
-          cost = j.total_cost_usd ?? null;
+        if (j?.type === "result") {
+          cost = typeof j.total_cost_usd === "number" ? j.total_cost_usd : null;
           summary = String(j.result ?? j.subtype ?? "").slice(0, 2000);
         }
         // codex reports tokens, not cost: its runs have no cost and do not count towards the daily budget
@@ -399,7 +529,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   l.timers.push(
     setTimeout(() => {
       l.endReason = "timeout";
-      proc.kill("SIGTERM");
+      stopRun(l);
     }, agent.timeout_min * 60_000),
   );
 
@@ -407,6 +537,10 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     if (!live.has(run.id)) return;
     live.delete(run.id);
     for (const t of l.timers) clearTimeout(t);
+    // whatever the run left behind in its process group goes with it
+    signalRun(proc, "SIGKILL");
+    revokeRunToken(token);
+    if (mcpConfig) rmSync(mcpConfig, { force: true });
     out.end();
     const status: board.Run["status"] = l.endReason ?? (code === 0 ? "done" : "failed");
     try {
@@ -433,15 +567,27 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     }
   };
   proc.on("error", (e) => finish(null, e));
-  proc.on("exit", (code) => finish(code));
+  // "close" comes after stdout is drained, so the result line (and its cost) is never lost.
+  // Once claude itself exits, end its process group so nothing it started keeps the pipes open.
+  proc.on("exit", () => signalRun(proc, "SIGKILL"));
+  proc.on("close", (code) => finish(code));
+}
+
+/** SIGTERM to the run's process group, then SIGKILL if it is still there after the grace period. */
+function stopRun(l: Live) {
+  signalRun(l.proc, "SIGTERM");
+  l.timers.push(
+    setTimeout(() => {
+      if (l.proc.exitCode == null && l.proc.signalCode == null) signalRun(l.proc, "SIGKILL");
+    }, KILL_GRACE_MS),
+  );
 }
 
 export function killRun(runId: number) {
   const l = live.get(runId);
   if (!l) throw new board.BoardError(`run ${runId} is not running`, 404);
   l.endReason = "killed";
-  l.proc.kill("SIGTERM");
-  setTimeout(() => l.proc.exitCode == null && l.proc.kill("SIGKILL"), 5000);
+  stopRun(l);
 }
 
 export function killAll() {
@@ -471,7 +617,17 @@ export function tick() {
 
       // 1) someone mentioned this agent
       const w = board.nextWakeup(agent.name);
-      if (w) {
+      if (w && mentionRunsLastHour(agent.name) >= MAX_MENTION_RUNS_PER_HOUR) {
+        // leave the wakeup for later; say so once an hour, and let the agent take other work meanwhile
+        if (Date.now() - (lastMentionWarn.get(agent.name) ?? 0) > 60 * 60_000) {
+          lastMentionWarn.set(agent.name, Date.now());
+          board.addMessage(
+            w.task_id,
+            "system",
+            `@human ${agent.name} has answered ${MAX_MENTION_RUNS_PER_HOUR} mentions in the last hour; it will answer this one later (rate limit).`,
+          );
+        }
+      } else if (w) {
         board.consumeWakeups(agent.name, w.task_id);
         const prev = board.listRuns({ task_id: w.task_id }).filter((r) => r.agent === agent.name && r.kind === "mention").length;
         if (prev >= MAX_MENTION_RUNS) {
@@ -508,9 +664,17 @@ export function startRunner(p: number) {
     getAgents();
     tick();
   }, 5_000);
+  // Stop every run before exiting: they are in their own process groups, so they would outlive the server.
   const stop = () => {
     killAll();
-    setTimeout(() => process.exit(0), 300);
+    const started = Date.now();
+    const wait = setInterval(() => {
+      if (live.size === 0 || Date.now() - started > KILL_GRACE_MS + 1_000) {
+        clearInterval(wait);
+        for (const l of live.values()) signalRun(l.proc, "SIGKILL");
+        process.exit(0);
+      }
+    }, 100);
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

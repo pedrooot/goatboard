@@ -49,6 +49,10 @@ Codex does not use tool rules. It runs the model's shell commands inside a sandb
 Without a `sandbox`, an agent gets `workspace-write` if its `permission_mode` is `acceptEdits` and `read-only`
 otherwise. `danger-full-access` cannot be set.
 
+The sandbox limits writes and network, not reads: a Codex agent can read any file your user can, including
+`board.token` and the run logs, which Claude Code agents are denied. To keep the board token out of reach, start the
+board with the `BOARD_TOKEN` variable set and delete `board.token`: agents do not receive the board's own variables.
+
 When the task's working directory is a git worktree, its commits are written to the main repository's `.git`, which
 is outside the working directory. A `workspace-write` agent is given write access to that directory too, so it can
 commit.
@@ -65,7 +69,8 @@ your OpenAI account.
 codex exec --json --ignore-user-config --skip-git-repo-check \
   --sandbox <sandbox> --cd <working directory> \
   -c 'approval_policy="never"' \
-  -c 'mcp_servers.board.url="http://127.0.0.1:<port>/mcp?agent=<name>&role=<role>"' \
+  -c 'mcp_servers.board.url="http://127.0.0.1:<port>/mcp"' \
+  -c 'mcp_servers.board.bearer_token_env_var="BOARD_RUN_TOKEN"' \
   -c 'mcp_servers.board.default_tools_approval_mode="approve"' \
   --add-dir <the worktree's git directory> \
   --model <model> \
@@ -82,7 +87,11 @@ codex exec --json --ignore-user-config --skip-git-repo-check \
   yourself. Your login still works: it is not stored there.
 - **`approval_policy="never"`**: nobody is there to approve a command, so commands are never put to anyone; what limits
   them is the sandbox.
-- **The board's MCP server** is the only one, and its tools are approved so that calls to it are not rejected.
+- **The board's MCP server** is the only one, and its tools are approved so that calls to it are not rejected. The
+  run's token is passed in the `BOARD_RUN_TOKEN` variable, which Codex sends as `Authorization: Bearer`, so it never
+  appears on the command line.
+- **The environment** is the same filtered one Claude Code runs get, plus the variables starting with `CODEX_` and
+  `OPENAI_` (such as `CODEX_HOME` and `OPENAI_API_KEY`), which Codex needs to find its login.
 
 The output is saved like any run, in `logs/task-<id>-<agent>-<timestamp>.jsonl`, and shown live in the task: the
 agent's messages, the commands it runs, its board tool calls, files it changes, failures, and a last line with the

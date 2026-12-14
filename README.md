@@ -71,10 +71,11 @@ You need **Node.js 24 or later**, **git**, and the **`claude` CLI** signed in (t
 git clone https://github.com/pedrooot/goatboard.git
 cd goatboard
 npm install      # also installs the UI in web/
-npm start        # builds the UI and serves it on http://localhost:7777
+npm start        # builds the UI, serves it on :7777 and prints a sign-in link
 ```
 
-1. Press <kbd>C</kbd> to create a task. Add a repository path as its working directory if the agents should work on
+1. Open the link `npm start` prints (`http://localhost:7777/?token=…`) to sign the browser in; `npm run board -- url`
+   prints it again. Press <kbd>C</kbd> to create a task. Add a repository path as its working directory if the agents should work on
    code, and leave it unassigned so the planner picks it up.
 2. Turn on the switch at the bottom of the sidebar. The agents start working.
 3. Open the task to follow each run live. When it reaches *Done*, review the `board/task-N` branch and merge it.
@@ -123,7 +124,8 @@ npm run board -- mv 3 done -m "ok"
 
 ```bash
 claude mcp add --transport http board \
-  "http://127.0.0.1:7777/mcp?agent=me"
+  "http://127.0.0.1:7777/mcp?agent=me" \
+  --header "Authorization: Bearer $(cat board.token)"
 ```
 
 Then ask it to plan, create or review tasks, or to work on one next to the other agents.
@@ -167,3 +169,7 @@ make check   # secrets, Biome, types, tests and build
 
 Node.js runs the TypeScript directly; the UI is React 19 + Vite. Branch workflow, commit convention and CI are in
 [CONTRIBUTING.md](CONTRIBUTING.md); guidance for coding agents working on this repository is in [AGENTS.md](AGENTS.md).
+
+## License
+
+GoatBoard is licensed under the [Apache License 2.0](LICENSE). Security issues: see [SECURITY.md](SECURITY.md).
