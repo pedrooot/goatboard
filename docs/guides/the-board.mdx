@@ -36,12 +36,12 @@ start them.
 ## Task list
 
 Tasks are grouped by status: *In progress*, *Blocked*, *Review*, *To do*, *Backlog*, *Done*. Each row shows the
-status, the number, the title, its parent or its subtask progress, who has claimed it or is running on it, a
+status, the number, the type icon (except for plain tasks), the title, its parent or its subtask progress, who has claimed it or is running on it, a
 *needs you* tag, the priority, the assignee and how long ago it changed.
 
-- **Filter** narrows the list by title, by `#number`, by assignee or by the agent working on it.
+- **Filter** narrows the list by title, by `#number`, by type (`bug`, `epic`…), by assignee or by the agent working on it.
 - **Hide done** hides the *Done* group. The choice is remembered.
-- **New task** (or <kbd>C</kbd>) creates a task: title, description, column, assignee (or *Planner decides*),
+- **New task** (or <kbd>C</kbd>) creates a task: title, description, type, column, assignee (or *Planner decides*),
   priority, working directory and dependencies.
 
 ## Task panel
@@ -52,7 +52,7 @@ Click a task to open it on the right:
   <img src="/images/task-detail.png" alt="A task with its runs and the reviewer's log expanded" />
 </Frame>
 
-- **Properties**: status, assignee and priority can be changed from their menus. The panel also shows who has claimed
+- **Properties**: status, type, assignee and priority can be changed from their menus. The panel also shows who has claimed
   the task and until when, the working directory, dependencies and who created it.
 - The **pencil** edits the title, description and working directory; the **bin** deletes the task and its subtasks.
 - **Subtasks**, with **Add** to create one. On an epic, a line under the heading reminds you that its subtasks are the
