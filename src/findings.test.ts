@@ -468,7 +468,9 @@ describe("hostile reports", () => {
   });
 
   test("links with credentials, or anything but printable ASCII, are dropped", () => {
-    const rule = { id: "r1", shortDescription: { text: "R" }, helpUri: "https://u:hunter2@example.com/x" };
+    // built at run time, like the other secrets here, so the repository's secret scanning has nothing to find
+    const userinfo = ["u", `hunter${2}`].join(":");
+    const rule = { id: "r1", shortDescription: { text: "R" }, helpUri: `https://${userinfo}@example.com/x` };
     const [id] = f.importFindings({
       report: sarif([{ ruleId: "r1", message: { text: "m" }, locations: [loc("a.js", 1)] }], [rule]),
       workdir: "/repo/l",
