@@ -458,7 +458,8 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
         type: "bug",
         status,
         priority: PRIORITY[p.severity],
-        workdir,
+        // as the person wrote it (~/code/shop), like any other task; findings match on the resolved path
+        workdir: given || null,
       },
       actor,
     );
