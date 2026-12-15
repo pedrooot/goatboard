@@ -41,7 +41,11 @@ for (const k of ["AUTHOR", "COMMITTER"]) {
 
 const board = await import("./db.ts");
 const { approveMerge, cancelMerge, processMerges, protectedFiles, requestMerge, syncPr } = await import("./github.ts");
-after(() => rmSync(dir, { recursive: true, force: true }));
+// a merge pass may still be running git in the throwaway repositories: let it finish before removing them
+after(async () => {
+  await processMerges().catch(() => {});
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
 // no hooks in the throwaway repositories, whatever the person's git config says
 const git = (cwd: string, ...args: string[]) =>
