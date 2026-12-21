@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:cr
 import * as board from "./db.ts";
 
 /**
- * Credentials for outside services (Devin, Prowler Cloud) entered in the UI instead of the board's environment.
+ * Credentials for outside services (Devin) entered in the UI instead of the board's environment.
  *
  * They are kept in board.db encrypted with AES-256-GCM, under a key derived from the board token (HKDF). The token is
  * already the one secret the board keeps from its agents (every engine is denied its file, see runner.ts), so a run

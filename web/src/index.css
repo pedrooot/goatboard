@@ -2967,19 +2967,6 @@ code {
 .set-row input.num:focus {
   border-color: color-mix(in oklab, var(--accent) 55%, var(--line-2));
 }
-.set-row input.wide {
-  width: 260px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--line-2);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text);
-  outline: 0;
-}
-.set-row input.wide:focus {
-  border-color: color-mix(in oklab, var(--accent) 55%, var(--line-2));
-}
 /* an integration's key */
 .set-cred {
   display: flex;

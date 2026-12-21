@@ -127,8 +127,8 @@ claims, mentions and the security gate's keys, so it may not be ambiguous.
 
 ## Keys for outside services
 
-The [Devin Security](/guides/devin) and [Prowler Cloud](/guides/prowler-cloud) keys can be pasted in **Settings →
-Integrations**, or given in the board's environment. Before saving a pasted key, the board tries it against the
+The [Devin Security](/guides/devin) key can be pasted in **Settings → Integrations**, or given in the board's
+environment. Before saving a pasted key, the board tries it against the
 service and keeps it only if the service accepts it.
 
 - **Encrypted at rest.** A pasted key is kept in `board.db` encrypted with AES-256-GCM. The encryption key is derived
@@ -141,8 +141,6 @@ service and keeps it only if the service accepts it.
 - **Never an agent's.** No MCP tool uses these keys, and runs never get them, whatever `BOARD_AGENT_ENV` says.
 - **A changed token.** If the board token changes (a new `board.token`, or `BOARD_TOKEN`), saved keys can no longer
   be decrypted. Settings says so and asks for them again.
-- **Sent to one place.** A Prowler key only ever goes to Prowler Cloud's API, `https://api.prowler.com/api/v1`. The
-  API URL cannot be changed, so a key cannot be sent to another server.
 - **The environment wins.** A key given in the environment is used instead of a saved one, and is changed there.
 
 Like the board token, these keys cannot be fenced off from code that runs with your rights. An agent whose tools can
@@ -153,16 +151,9 @@ code could read the board's environment from the process list. Give such tools o
 
 With [Devin Security](/guides/devin) set up, only the person syncs Devin's findings, asks Devin to fix one, or hands
 it a task: from the UI, the REST API or the CLI, never through MCP. Its key is
-[kept like the others](#keys-for-outside-services). Devin works in
+[kept as described above](#keys-for-outside-services). Devin works in
 its own cloud with its own access to your repositories, so the board's guard and gate do not cover what it does; its
 pull requests go through your forge's review like anyone's, and the board never merges them.
-
-## Prowler Cloud
-
-[Prowler Cloud](/guides/prowler-cloud) works the same way. Only the person syncs, re-scans or mutes, from the UI, the
-REST API or the CLI, never through MCP. Its key carries the person's permissions in Prowler, and is
-[kept like the others](#keys-for-outside-services). What a sync brings in is cleaned like any report, and links must
-be plain `https`.
 
 ## GitHub and GitLab
 

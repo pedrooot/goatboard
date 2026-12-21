@@ -144,9 +144,8 @@ export function agentEnv(source: NodeJS.ProcessEnv = process.env, engine: AgentC
   );
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(source)) {
-    // Devin's key spends the person's credits in Devin's cloud, Prowler's carries the person's permissions in Prowler
-    // Cloud: never an agent's, even through BOARD_AGENT_ENV
-    if (k === "DEVIN_API_KEY" || k === "PROWLER_API_KEY") continue;
+    // Devin's key spends the person's credits in Devin's cloud: never an agent's, even through BOARD_AGENT_ENV
+    if (k === "DEVIN_API_KEY") continue;
     const prefixes = ENGINE_ENV_PREFIXES[engine] ?? ENV_PREFIXES;
     if (ENV_NAMES.has(k) || extra.has(k) || prefixes.some((p) => k.startsWith(p))) env[k] = v;
   }

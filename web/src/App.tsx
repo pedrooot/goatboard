@@ -22,8 +22,6 @@ import {
   NOTIFY_KINDS,
   type NotifySettings,
   type PrMode,
-  type ProwlerProvider,
-  type ProwlerState,
   type Run,
   type RunnerState,
   SEVERITIES,
@@ -1143,12 +1141,6 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                     <DevinSettings guard={guard} />
                   </div>
                 )}
-                {tab === "integrations" && (
-                  <div className="set-card">
-                    <div className="set-card-title">{L.prowlerSection}</div>
-                    <ProwlerSettings guard={guard} />
-                  </div>
-                )}
               </div>
             </section>
           </div>
@@ -1576,126 +1568,6 @@ function DevinSettings({ guard }: { guard: Guard }) {
     </>
   );
 }
-
-/** Prowler Cloud: which providers' findings the board syncs, into which working directory, how often. */
-function ProwlerSettings({ guard }: { guard: Guard }) {
-  const { t: L } = usePrefs();
-  const [s, setS] = useState<ProwlerState | null>(null);
-  const [providers, setProviders] = useState<ProwlerProvider[] | null>(null);
-  useEffect(() => {
-    api.prowler().then(setS, () => {});
-  }, []);
-  const on = !!s?.configured;
-  useEffect(() => {
-    setProviders(null);
-    if (on) api.prowlerProviders().then(setProviders, () => setProviders([]));
-  }, [on]);
-  if (!s) return null;
-  const save = (p: Parameters<typeof api.setProwler>[0]) => guard(api.setProwler(p).then(setS));
-  const all = !s.providers.length;
-  const toggle = (id: string) => {
-    const now = all ? (providers ?? []).filter((p) => p.connected !== false).map((p) => p.id) : s.providers;
-    const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
-    save({ providers: next });
-  };
-  const creds = (
-    <Credentials
-      state={s.credentials}
-      envName="PROWLER_API_KEY"
-      fields={[{ name: "api_key", label: L.credApiKey, placeholder: L.prowlerKeyPlaceholder, secret: true }]}
-      onSave={(v) => api.setProwlerCredentials(v as { api_key: string }).then(setS)}
-      onRemove={() => api.removeProwlerCredentials().then(setS)}
-    />
-  );
-  if (!s.configured) return creds;
-  return (
-    <div className="set-webhook">
-      {creds}
-      <span>{L.prowlerProviders}</span>
-      {providers == null ? (
-        <span className="set-hint">…</span>
-      ) : !providers.length ? (
-        <span className="set-hint">{L.prowlerNoProviders}</span>
-      ) : (
-        <div className="set-kinds">
-          {providers.map((p) => (
-            <label key={p.id} className="check">
-              <input type="checkbox" checked={all ? p.connected !== false : s.providers.includes(p.id)} onChange={() => toggle(p.id)} />
-              <span>
-                <b>{p.alias || p.uid}</b> <span className="muted mono">{p.alias ? `${p.type} · ${p.uid}` : p.type}</span>
-                {p.connected === false && <span className="muted"> · {L.prowlerNotConnected}</span>}
-              </span>
-            </label>
-          ))}
-          {!all && (
-            <button type="button" className="link-btn" onClick={() => save({ providers: [] })}>
-              {L.prowlerAllProviders}
-            </button>
-          )}
-        </div>
-      )}
-      <label className="set-row">
-        <span>
-          {L.prowlerWorkdir}
-          <small>{L.prowlerWorkdirHint}</small>
-        </span>
-        <input
-          className="mono wide"
-          placeholder={L.prowlerWorkdirNone}
-          defaultValue={s.workdir ?? ""}
-          key={s.workdir ?? ""}
-          spellCheck={false}
-          onBlur={(e) => e.target.value.trim() !== (s.workdir ?? "") && save({ workdir: e.target.value.trim() || null })}
-        />
-      </label>
-      <div className="set-row">
-        <span>{L.devinSyncEvery}</span>
-        <div className="seg">
-          {[0, 60, 360, 1440].map((m) => (
-            <button
-              type="button"
-              key={m}
-              aria-pressed={s.sync_minutes === m}
-              className={s.sync_minutes === m ? "on" : ""}
-              onClick={() => save({ sync_minutes: m })}
-            >
-              {L.devinSyncOptions[m]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="set-row">
-        <span>
-          {L.prowlerTriage}
-          <small>{L.prowlerTriageHint}</small>
-        </span>
-        <div className="seg">
-          {[false, true].map((on) => (
-            <button
-              type="button"
-              key={String(on)}
-              aria-pressed={s.triage === on}
-              className={s.triage === on ? "on" : ""}
-              onClick={() => save({ triage: on })}
-            >
-              {on ? L.on : L.off}
-            </button>
-          ))}
-        </div>
-      </div>
-      <SyncButton guard={guard} run={() => api.prowlerSync().then((r) => [L.prowlerSynced(r)])} />
-      <span className="set-hint">{L.prowlerHint}</span>
-    </div>
-  );
-}
-
-let prowlerOn: Promise<boolean> | null = null;
-/** Whether the board talks to Prowler Cloud, asked once per page. */
-const prowlerConfigured = () =>
-  (prowlerOn ??= api.prowler().then(
-    (s) => s.configured,
-    () => false,
-  ));
 
 /** The Devin row of a task: its sessions, and the buttons that start one (the person's only). */
 function TaskDevin({ t, guard }: { t: TaskDetail; guard: Guard }) {
@@ -3821,42 +3693,19 @@ function NewTask({
 
 // ---------------------------------------------------------------- security findings
 
-/** Where a synced Prowler finding is in Prowler Cloud (as findings.ts's prowlerCloudLink), or null. */
-function prowlerCloudLink(f: Finding): string | null {
-  try {
-    const uid = JSON.parse(f.ref ?? "")?.finding_uid;
-    if (typeof uid !== "string" || !uid) return null;
-    return `https://cloud.prowler.com/findings?${new URLSearchParams({ "filter[uid]": uid, expandedCheckId: f.rule })}`;
-  } catch {
-    return null;
-  }
-}
-
 /** The finding a task tracks: what the scanner said, where, how often, and dismissing it. */
 function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
   const { t: L } = usePrefs();
   const who = useWho();
   const [why, setWhy] = useState<string | null>(null);
-  const [prowler, setProwler] = useState(false);
-  const [alsoMute, setAlsoMute] = useState(true);
-  const [rescanned, setRescanned] = useState(false);
-  useEffect(() => {
-    if (f.tool === "Prowler") prowlerConfigured().then(setProwler);
-  }, [f.tool]);
   const places = f.location.split("\n");
   const cwe = f.cwe?.match(/^CWE-(\d+)$/)?.[1];
-  const inProwler = f.tool === "Prowler" ? prowlerCloudLink(f) : null;
   return (
     <>
       <dt>{L.findingLabel}</dt>
       <dd className="static wrap finding-row">
         <span className={`pill sev ${f.severity}`}>{L.severity[f.severity]}</span>
         <span>{f.tool}</span>
-        {inProwler && (
-          <a href={inProwler} target="_blank" rel="noreferrer">
-            {L.openInProwler}
-          </a>
-        )}
         <code className="ellipsis" title={f.rule}>
           {f.rule}
         </code>
@@ -3882,17 +3731,6 @@ function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
         <span className="muted">{L.seenText(ago(f.first_seen), ago(f.last_seen), f.seen_count)}</span>
         {f.verified_at && <span className="pill verified">{L.verified}</span>}
         {f.gone_at && !f.verified_at && <span className="muted">· {L.goneHint}</span>}
-        {prowler && !f.dismissed_reason && !f.verified_at && (
-          <button
-            type="button"
-            className="btn ghost tiny"
-            title={L.prowlerRescanTip}
-            disabled={rescanned}
-            onClick={() => guard(api.prowlerRescan(f.task_id).then(() => setRescanned(true)))}
-          >
-            {rescanned ? L.prowlerRescanned : L.prowlerRescan}
-          </button>
-        )}
         {f.dismissed_reason ? (
           <>
             <span className="finding-dismissed">{L.dismissedBy(who(f.dismissed_by ?? "human"), f.dismissed_reason)}</span>
@@ -3909,10 +3747,7 @@ function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
             className="dismiss-form"
             onSubmit={(e) => {
               e.preventDefault();
-              const reason = why.trim();
-              if (!reason) return;
-              const done = prowler && alsoMute ? api.prowlerMute(f.task_id, reason) : api.dismiss(f.task_id, reason);
-              guard(done.then(() => setWhy(null)));
+              if (why.trim()) guard(api.dismiss(f.task_id, why.trim()).then(() => setWhy(null)));
             }}
           >
             <input
@@ -3923,12 +3758,7 @@ function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
               onChange={(e) => setWhy(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setWhy(null)}
             />
-            {prowler && (
-              <label className="muted" title={L.prowlerMuteTip}>
-                <input type="checkbox" checked={alsoMute} onChange={(e) => setAlsoMute(e.target.checked)} /> {L.prowlerMute}
-              </label>
-            )}
-            <button type="submit" className="btn primary tiny" disabled={!why.trim() || (prowler && alsoMute && why.trim().length < 3)}>
+            <button type="submit" className="btn primary tiny" disabled={!why.trim()}>
               {L.dismiss}
             </button>
           </form>
