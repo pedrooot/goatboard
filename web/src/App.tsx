@@ -217,6 +217,17 @@ const Icon = {
       <path d="M2 8h12M8 2c1.8 1.7 2.6 3.7 2.6 6S9.8 12.3 8 14C6.2 12.3 5.4 10.3 5.4 8S6.2 3.7 8 2z" {...stroke} />
     </>,
   ),
+  branch: svg(
+    15,
+    <>
+      <circle cx="4.5" cy="3.5" r="1.6" {...stroke} />
+      <circle cx="4.5" cy="12.5" r="1.6" {...stroke} />
+      <circle cx="11.5" cy="5.5" r="1.6" {...stroke} />
+      <path d="M4.5 5.1v5.8M11.5 7.1c0 2.4-2 3-5.4 3.9" {...stroke} />
+    </>,
+  ),
+  bell: svg(15, <path d="M4 11.5V7.3a4 4 0 018 0v4.2l1.2 1.3H2.8zM6.6 14.2a1.5 1.5 0 002.8 0" {...stroke} />),
+  plug: svg(15, <path d="M6 1.8v3M10 1.8v3M4 4.8h8v2.6a4 4 0 01-8 0zM8 11.4v2.8" {...stroke} />),
   gear: svg(
     15,
     <>
@@ -1049,154 +1060,246 @@ function EngineTokens({ r }: { r: RunnerState }) {
 }
 
 /** Everything you set once and rarely touch: language, theme and the runner's limits. */
+type SettingsTab = "general" | "agents" | "git" | "security" | "notifications" | "integrations";
+const SETTINGS_TABS: SettingsTab[] = ["general", "agents", "git", "security", "notifications", "integrations"];
+const SETTINGS_ICONS: Record<SettingsTab, ReactNode> = {
+  general: Icon.gear,
+  agents: Icon.bolt,
+  git: Icon.branch,
+  security: Icon.shield,
+  notifications: Icon.bell,
+  integrations: Icon.plug,
+};
+
+/** The Settings button, and the window it opens: one tab per topic, the last one opened remembered. */
 function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
-  const { lang, setLang, theme, setTheme, t: L } = usePrefs();
+  const { t: L } = usePrefs();
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [tab, setTabState] = useState<SettingsTab>(() => {
+    const saved = localStorage.getItem("settingsTab") as SettingsTab | null;
+    return saved && SETTINGS_TABS.includes(saved) ? saved : "general";
+  });
+  const setTab = (t: SettingsTab) => {
+    localStorage.setItem("settingsTab", t);
+    setTabState(t);
+  };
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setOpen(false));
-    document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey, true);
-    };
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
-  const themes: { v: ThemePref; icon: ReactNode }[] = [
-    { v: "light", icon: Icon.sun },
-    { v: "system", icon: Icon.monitor },
-    { v: "dark", icon: Icon.moon },
-  ];
-  // the server keeps it between 1 and MAX_CONCURRENCY (runner.ts)
-  const setConc = (n: number) => guard(api.setRunner({ concurrency: Math.max(1, Math.min(MAX_CONCURRENCY, n)) }));
-
   return (
-    <div className="settings" ref={ref}>
+    <div className="settings">
       <button type="button" className={`nav-item settings-btn ${open ? "on" : ""}`} onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="nav-icon">{Icon.gear}</span>
         <span className="nav-label">{L.settings}</span>
       </button>
       {open && (
-        <div className="settings-pop" role="dialog" aria-label={L.settings}>
-          <div className="set-section">{L.appearance}</div>
-          <div className="set-row">
-            <span>{L.language}</span>
-            <div className="seg">
-              {(["en", "es"] as Lang[]).map((l) => (
-                <button type="button" key={l} aria-pressed={lang === l} className={lang === l ? "on" : ""} onClick={() => setLang(l)}>
-                  {l === "en" ? "English" : "Español"}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="set-row">
-            <span>{L.themeLabel}</span>
-            <div className="seg">
-              {themes.map(({ v, icon }) => (
+        <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
+          <div className="modal settings-modal" role="dialog" aria-modal="true" aria-label={L.settings}>
+            <nav className="settings-nav" aria-label={L.settings}>
+              <div className="settings-nav-title">{L.settings}</div>
+              {SETTINGS_TABS.map((t) => (
                 <button
                   type="button"
-                  key={v}
-                  aria-pressed={theme === v}
-                  className={theme === v ? "on" : ""}
-                  onClick={() => setTheme(v)}
-                  title={L.theme[v]}
+                  key={t}
+                  className={`settings-tab ${tab === t ? "on" : ""}`}
+                  aria-current={tab === t ? "page" : undefined}
+                  onClick={() => setTab(t)}
                 >
-                  {icon}
-                  <span>{L.themeShort[v]}</span>
+                  <span className="nav-icon">{SETTINGS_ICONS[t]}</span>
+                  {L.settingsTab[t]}
                 </button>
               ))}
-            </div>
+            </nav>
+            <section className="settings-panel">
+              <header className="settings-head">
+                <div>
+                  <h2>{L.settingsTab[tab]}</h2>
+                  <p>{L.settingsTabHint[tab]}</p>
+                </div>
+                <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label={L.close} title={L.close}>
+                  {Icon.close}
+                </button>
+              </header>
+              <div className="settings-body">
+                {tab === "general" && <GeneralSettings />}
+                {tab === "agents" && (r ? <AgentSettings r={r} guard={guard} /> : null)}
+                {tab === "git" && (r ? <GitSettings r={r} guard={guard} /> : null)}
+                {tab === "security" && (r ? <SecuritySettings r={r} guard={guard} /> : null)}
+                {tab === "notifications" && (
+                  <div className="set-card">
+                    <NotificationSettings guard={guard} />
+                  </div>
+                )}
+                {tab === "integrations" && (
+                  <div className="set-card">
+                    <div className="set-card-title">{L.devinSection}</div>
+                    <DevinSettings guard={guard} />
+                  </div>
+                )}
+              </div>
+            </section>
           </div>
-
-          {r && (
-            <>
-              <div className="set-section">{L.agents}</div>
-              <div className="set-row" title={L.concurrencyTitle}>
-                <span>{L.atOnce}</span>
-                <span className="stepper">
-                  <button type="button" onClick={() => setConc(r.concurrency - 1)} disabled={r.concurrency <= 1} aria-label="−">
-                    −
-                  </button>
-                  <b>{r.concurrency}</b>
-                  <button type="button" onClick={() => setConc(r.concurrency + 1)} disabled={r.concurrency >= MAX_CONCURRENCY} aria-label="+">
-                    +
-                  </button>
-                </span>
-              </div>
-              <label className="set-row" title={L.budgetTitle}>
-                <span>{L.dailyBudget}</span>
-                <span className="money-input">
-                  $
-                  <input
-                    type="number"
-                    min={0}
-                    step={1}
-                    defaultValue={r.daily_budget_usd}
-                    key={r.daily_budget_usd}
-                    onBlur={(e) => guard(api.setRunner({ daily_budget_usd: Number(e.target.value) }))}
-                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                  />
-                </span>
-              </label>
-              <TokenLimits r={r} guard={guard} />
-              <div className="set-section">GitHub · GitLab</div>
-              <div className="set-row stack" title={L.prModeTitle}>
-                <span>{L.pullRequests}</span>
-                <div className="seg">
-                  {(["off", "open", "ask", "auto"] as PrMode[]).map((m) => (
-                    <button
-                      type="button"
-                      key={m}
-                      aria-pressed={r.pull_requests === m}
-                      className={r.pull_requests === m ? "on" : ""}
-                      onClick={() => guard(api.setRunner({ pull_requests: m }))}
-                    >
-                      {L.prMode[m]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="set-hint">{L.prModeHint[r.pull_requests]}</div>
-              <div className="set-section">{L.security}</div>
-              <div className="set-row" title={L.securityGateTitle}>
-                <span>{L.securityGate}</span>
-                <div className="seg">
-                  {[false, true].map((on) => (
-                    <button
-                      type="button"
-                      key={String(on)}
-                      aria-pressed={r.security_gate === on}
-                      className={r.security_gate === on ? "on" : ""}
-                      onClick={() => guard(api.setRunner({ security_gate: on }))}
-                    >
-                      {on ? L.on : L.off}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="set-hint">{L.securityGateHint(r.security_gate)}</div>
-              {r.security_gate && (
-                <label className="set-paths">
-                  <span>{L.sensitivePaths}</span>
-                  <textarea
-                    className="mono"
-                    rows={5}
-                    spellCheck={false}
-                    defaultValue={r.sensitive_paths.join("\n")}
-                    key={r.sensitive_paths.join("|")}
-                    onBlur={(e) => guard(api.setRunner({ sensitive_paths: e.target.value.split("\n") }))}
-                  />
-                  <span className="set-hint">{L.sensitivePathsHint}</span>
-                </label>
-              )}
-            </>
-          )}
-          <NotificationSettings guard={guard} />
-          <DevinSettings guard={guard} />
         </div>
+      )}
+    </div>
+  );
+}
+
+function GeneralSettings() {
+  const { lang, setLang, theme, setTheme, t: L } = usePrefs();
+  const themes: { v: ThemePref; icon: ReactNode }[] = [
+    { v: "light", icon: Icon.sun },
+    { v: "system", icon: Icon.monitor },
+    { v: "dark", icon: Icon.moon },
+  ];
+  return (
+    <div className="set-card">
+      <div className="set-row">
+        <span>{L.language}</span>
+        <div className="seg">
+          {(["en", "es"] as Lang[]).map((l) => (
+            <button type="button" key={l} aria-pressed={lang === l} className={lang === l ? "on" : ""} onClick={() => setLang(l)}>
+              {l === "en" ? "English" : "Español"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="set-row">
+        <span>{L.themeLabel}</span>
+        <div className="seg">
+          {themes.map(({ v, icon }) => (
+            <button
+              type="button"
+              key={v}
+              aria-pressed={theme === v}
+              className={theme === v ? "on" : ""}
+              onClick={() => setTheme(v)}
+              title={L.theme[v]}
+            >
+              {icon}
+              <span>{L.themeShort[v]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AgentSettings({ r, guard }: { r: RunnerState; guard: Guard }) {
+  const { t: L } = usePrefs();
+  // the server keeps it between 1 and MAX_CONCURRENCY (runner.ts)
+  const setConc = (n: number) => guard(api.setRunner({ concurrency: Math.max(1, Math.min(MAX_CONCURRENCY, n)) }));
+  return (
+    <>
+      <div className="set-card">
+        <div className="set-row" title={L.concurrencyTitle}>
+          <span>
+            {L.atOnce}
+            <small>{L.concurrencyTitle}</small>
+          </span>
+          <span className="stepper">
+            <button type="button" onClick={() => setConc(r.concurrency - 1)} disabled={r.concurrency <= 1} aria-label="−">
+              −
+            </button>
+            <b>{r.concurrency}</b>
+            <button type="button" onClick={() => setConc(r.concurrency + 1)} disabled={r.concurrency >= MAX_CONCURRENCY} aria-label="+">
+              +
+            </button>
+          </span>
+        </div>
+        <label className="set-row" title={L.budgetTitle}>
+          <span>
+            {L.dailyBudget}
+            <small>{L.budgetTitle}</small>
+          </span>
+          <span className="money-input">
+            $
+            <input
+              type="number"
+              min={0}
+              step={1}
+              defaultValue={r.daily_budget_usd}
+              key={r.daily_budget_usd}
+              onBlur={(e) => guard(api.setRunner({ daily_budget_usd: Number(e.target.value) }))}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+          </span>
+        </label>
+      </div>
+      <div className="set-card">
+        <TokenLimits r={r} guard={guard} />
+      </div>
+    </>
+  );
+}
+
+function GitSettings({ r, guard }: { r: RunnerState; guard: Guard }) {
+  const { t: L } = usePrefs();
+  return (
+    <div className="set-card">
+      <div className="set-row stack" title={L.prModeTitle}>
+        <span>{L.pullRequests}</span>
+        <div className="set-choices" role="radiogroup" aria-label={L.pullRequests}>
+          {(["off", "open", "ask", "auto"] as PrMode[]).map((m) => (
+            // biome-ignore lint/a11y/useSemanticElements: a card-like choice, styled as one
+            <button
+              type="button"
+              role="radio"
+              key={m}
+              aria-checked={r.pull_requests === m}
+              className={`set-choice ${r.pull_requests === m ? "on" : ""}`}
+              onClick={() => guard(api.setRunner({ pull_requests: m }))}
+            >
+              <b>{L.prMode[m]}</b>
+              <span>{L.prModeHint[m]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="set-hint">{L.prModeTitle}</div>
+    </div>
+  );
+}
+
+function SecuritySettings({ r, guard }: { r: RunnerState; guard: Guard }) {
+  const { t: L } = usePrefs();
+  return (
+    <div className="set-card">
+      <div className="set-row" title={L.securityGateTitle}>
+        <span>{L.securityGate}</span>
+        <div className="seg">
+          {[false, true].map((on) => (
+            <button
+              type="button"
+              key={String(on)}
+              aria-pressed={r.security_gate === on}
+              className={r.security_gate === on ? "on" : ""}
+              onClick={() => guard(api.setRunner({ security_gate: on }))}
+            >
+              {on ? L.on : L.off}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="set-hint">{L.securityGateHint(r.security_gate)}</div>
+      {r.security_gate && (
+        <label className="set-paths">
+          <span>{L.sensitivePaths}</span>
+          <textarea
+            className="mono"
+            rows={6}
+            spellCheck={false}
+            defaultValue={r.sensitive_paths.join("\n")}
+            key={r.sensitive_paths.join("|")}
+            onBlur={(e) => guard(api.setRunner({ sensitive_paths: e.target.value.split("\n") }))}
+          />
+          <span className="set-hint">{L.sensitivePathsHint}</span>
+        </label>
       )}
     </div>
   );
@@ -1273,7 +1376,6 @@ function DevinSettings({ guard }: { guard: Guard }) {
   const save = (p: Parameters<typeof api.setDevin>[0]) => guard(api.setDevin(p).then(setS));
   return (
     <>
-      <div className="set-section">{L.devinSection}</div>
       {!s.configured ? (
         <div className="set-hint">{L.devinNotSetUp}</div>
       ) : (
@@ -1446,7 +1548,6 @@ function NotificationSettings({ guard }: { guard: Guard }) {
   if (!s) return null;
   return (
     <>
-      <div className="set-section">{L.notifications}</div>
       <div className="set-row">
         <span>{L.browserNotify}</span>
         <div className="seg">
