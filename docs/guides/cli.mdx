@@ -48,6 +48,7 @@ board audit [--since <date>] [--until <date>] [--no-tools] > audit.jsonl
 | `url` | Prints the link that signs a browser in to the board (`http://localhost:7777/?token=…`), and nothing else, so `open "$(npm run -s board -- url)"` opens it. |
 | `import` | Turns a scanner's report into tasks, one per finding: SARIF, trufflehog, OCSF, Nuclei or Devin findings, detected from the file (`-` reads standard input). The working directory defaults to the current folder (`--workdir -` for none); new tasks go to *Backlog*, or *To do* with `--todo`. Prints how many were new, reopened, already on the board or skipped. See [Security findings](/guides/security-findings). |
 | `findings` | Lists findings, most severe first: task, severity, state (`open`, `fixed`, `verified` or `dismissed`), kind, tool and title. |
+| `prowler` | [Prowler Cloud](/guides/prowler-cloud): `prowler providers`, `prowler sync`, `prowler rescan <id>` re-scans a finding's resources, `prowler mute <id> -m reason` mutes it in Prowler and dismisses it. |
 | `devin` | [Devin Security](/guides/devin): `devin sync [owner/repo]` imports its findings, `devin fix <id>` asks Devin to fix the finding in a task, `devin send <id> [-m note]` hands a task to a new Devin session. The last two spend Devin credits. |
 | `dismiss` | Dismisses a task's finding as a false positive or an accepted risk. `-m` is required. |
 | `restore` | Undoes a dismissal and moves the task back to *Backlog*. |

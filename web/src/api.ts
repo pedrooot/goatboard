@@ -316,6 +316,28 @@ export interface DevinState {
   max_acu: number | null;
   sessions: DevinSession[];
 }
+export interface ProwlerState {
+  configured: boolean;
+  api: string;
+  providers: string[];
+  workdir: string | null;
+  sync_minutes: number;
+  min_severity: string;
+  triage: boolean;
+}
+export interface ProwlerProvider {
+  id: string;
+  type: string;
+  uid: string;
+  alias: string | null;
+  connected: boolean | null;
+}
+export interface ProwlerSync {
+  providers: number;
+  total: number;
+  created: number[];
+  verified: number[];
+}
 export interface DevinSync {
   repo_name: string;
   result?: { total: number; created: number[]; verified: number[] };
@@ -346,6 +368,12 @@ export const api = {
   devin: () => req<DevinState>("GET", "/api/devin"),
   setDevin: (p: Partial<Omit<DevinState, "configured" | "org_id" | "sessions">>) => req<DevinState>("PATCH", "/api/devin", p),
   devinSync: () => req<DevinSync[]>("POST", "/api/devin/sync", {}),
+  prowler: () => req<ProwlerState>("GET", "/api/prowler"),
+  setProwler: (p: Partial<Omit<ProwlerState, "configured" | "api">>) => req<ProwlerState>("PATCH", "/api/prowler", p),
+  prowlerProviders: () => req<ProwlerProvider[]>("GET", "/api/prowler/providers"),
+  prowlerSync: () => req<ProwlerSync>("POST", "/api/prowler/sync", {}),
+  prowlerRescan: (id: number) => req<{ scan_id: string | null; resources: number }>("POST", `/api/tasks/${id}/prowler/rescan`, {}),
+  prowlerMute: (id: number, reason: string) => req<Finding>("POST", `/api/tasks/${id}/prowler/mute`, { reason }),
   devinSessions: (id: number) => req<DevinSession[]>("GET", `/api/tasks/${id}/devin`),
   devinFix: (id: number) => req<{ session_id: string }>("POST", `/api/tasks/${id}/devin/remediate`, {}),
   devinSend: (id: number) => req<{ session_id: string; url: string | null }>("POST", `/api/tasks/${id}/devin/handoff`, {}),

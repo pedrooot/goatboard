@@ -133,6 +133,13 @@ is never stored, shown or put in an error, and runs never get it, whatever `BOAR
 its own cloud with its own access to your repositories, so the board's guard and gate do not cover what it does; its
 pull requests go through your forge's review like anyone's, and the board never merges them.
 
+## Prowler Cloud
+
+[Prowler Cloud](/guides/prowler-cloud) works the same way. Only the person syncs, re-scans or mutes, from the UI, the
+REST API or the CLI, never through MCP. `PROWLER_API_KEY` carries the person's permissions in Prowler: it is kept in
+the board's environment only, never stored, shown or put in an error, and never given to a run. What a sync brings in
+is cleaned like any report, and links must be plain `https`.
+
 ## GitHub and GitLab
 
 Agents never push, merge or call GitHub or GitLab. With [Pull requests](/guides/pull-requests) turned on (it is off by
