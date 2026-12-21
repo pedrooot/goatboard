@@ -17,6 +17,7 @@ import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
 import { allowedHosts, hostOf, isAllowed, isRemoteHost, sessionCookie } from "./hosts.ts";
 import { handleMcp } from "./mcp.ts";
 import * as notify from "./notify.ts";
+import * as prowler from "./prowler.ts";
 import * as runner from "./runner.ts";
 
 const app = new Hono<{ Variables: { caller: Caller } }>();
@@ -188,6 +189,20 @@ app.delete("/api/devin/sessions/:sid", (c) => {
   devin.forget(c.req.param("sid"));
   return c.json({ ok: true });
 });
+
+// Prowler Cloud (prowler.ts): the person's only, like Devin
+app.get("/api/prowler", (c) => c.json(prowler.state()));
+app.patch("/api/prowler", async (c) => {
+  prowler.setSettings(await c.req.json());
+  return c.json(prowler.state());
+});
+app.get("/api/prowler/providers", async (c) => c.json(await prowler.listProviders()));
+app.post("/api/prowler/sync", async (c) => c.json(await prowler.sync(actor(c))));
+app.post("/api/tasks/:id/prowler/rescan", async (c) => c.json(await prowler.rescan(id(c.req.param("id"))), 202));
+app.post("/api/tasks/:id/prowler/mute", async (c) => {
+  const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));
+  return c.json(await prowler.mute(id(c.req.param("id")), typeof reason === "string" ? reason : "", actor(c)));
+});
 app.get("/api/findings/metrics", (c) => c.json(findings.findingMetrics()));
 // the audit log as JSON lines (audit.ts): a download for a SIEM or for compliance
 app.get("/api/audit", (c) => {
@@ -342,4 +357,5 @@ serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   runner.startRunner(port);
   notify.startNotifications(`http://localhost:${port}`);
   devin.startDevin();
+  prowler.startProwler();
 });

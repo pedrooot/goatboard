@@ -19,7 +19,7 @@ export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const
 export type Severity = (typeof SEVERITIES)[number];
 export const FINDING_KINDS = ["code", "dependency", "secret", "cloud", "web"] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
-export const FORMATS = ["sarif", "trufflehog", "ocsf", "nuclei", "devin"] as const;
+export const FORMATS = ["sarif", "trufflehog", "ocsf", "nuclei", "devin", "prowler"] as const;
 export type Format = (typeof FORMATS)[number];
 
 /** One finding as read from a report, before it is on the board. */
@@ -300,6 +300,68 @@ function fromOcsf(items: any[]): Parsed[] {
   return out;
 }
 
+const PROWLER_SEVERITY: Record<string, Severity> = { critical: "critical", high: "high", medium: "medium", low: "low", informational: "info" };
+/** A key of Prowler's check metadata, as the API stores it (lower case) or as the CLI writes it (PascalCase). */
+const meta = (m: any, ...keys: string[]) => {
+  for (const k of keys) {
+    const v = m?.[k] ?? m?.[k.toLowerCase()];
+    if (v != null && v !== "") return v;
+  }
+  return undefined;
+};
+
+/**
+ * Prowler Cloud's latest findings (prowler.ts), one item per finding with its resources and provider. They are the
+ * same findings as Prowler's OCSF output, with the same tool, rule (the check), key (the finding's uid) and scope (the
+ * provider and its account), so a finding imported from a file and synced from Prowler Cloud is one task.
+ */
+function fromProwler(items: any[]): Parsed[] {
+  const out: Parsed[] = [];
+  for (const it of items) {
+    const a = obj(obj(it).attributes);
+    const status = str(a.status).toUpperCase();
+    if (status === "PASS" || status === "MANUAL") continue;
+    const uid = clean(a.uid, 300);
+    const check = clean(a.check_id, 200);
+    if (!uid || !check) continue;
+    const m = obj(a.check_metadata);
+    const provider = obj(obj(it).provider);
+    const ptype = clean(provider.type, 40);
+    const account = clean(provider.uid, 200);
+    const resources = list(obj(it).resources).map(obj).slice(0, 20);
+    const locations = (resources.length ? resources : [{}]).map((r: any) =>
+      clean([ptype, account, str(r.region), str(r.uid || r.name) || "(no resource)"].filter(Boolean).join(" · "), 300),
+    );
+    const rem = obj(meta(m, "Remediation"));
+    const rec = obj(meta(rem, "Recommendation"));
+    out.push({
+      tool: "Prowler",
+      kind: "cloud",
+      rule: check,
+      title: clean(meta(m, "CheckTitle"), 140) || check,
+      severity: PROWLER_SEVERITY[str(a.severity)] ?? severityWord(meta(m, "Severity")) ?? "medium",
+      cwe: null,
+      locations,
+      detail: clean([meta(m, "Description"), a.status_extended, meta(m, "Risk")].filter(Boolean).join(" "), 1000),
+      fix: clean(meta(rec, "Text"), 800),
+      link: [meta(rec, "Url"), meta(m, "RelatedUrl")].map(safeLink).find(Boolean) ?? null,
+      key: uid,
+      scope: account ? `${ptype}|${account}` : null,
+      muted: a.muted === true,
+      ref: JSON.stringify({
+        finding_id: /^[0-9a-f-]{36}$/i.test(str(obj(it).id)) ? str(obj(it).id) : null,
+        finding_uid: uid,
+        provider_id: /^[0-9a-f-]{36}$/i.test(str(provider.id)) ? str(provider.id) : null,
+        resource_uids: resources
+          .map((r: any) => str(r.uid))
+          .filter((u: string) => u && u.length <= 2048)
+          .slice(0, 10),
+      }),
+    });
+  }
+  return out;
+}
+
 function fromNuclei(items: any[]): Parsed[] {
   return items.map((it) => {
     const info = obj(it.info);
@@ -414,6 +476,7 @@ export function detectFormat(values: unknown[]): Format {
   if ("template-id" in sample || "templateID" in sample) return "nuclei";
   if ("finding_info" in sample || "class_uid" in sample) return "ocsf";
   if ("finding_id" in sample && "scan_id" in sample) return "devin";
+  if (values.length === 1 && obj(first).prowler && Array.isArray(obj(first).items)) return "prowler";
   throw new board.BoardError("unknown report format: expected SARIF, trufflehog JSON, OCSF JSON (Prowler), Nuclei JSON lines or Devin findings");
 }
 
@@ -427,6 +490,12 @@ interface Scanned {
 function scannedWith(values: unknown[], format: Format): Scanned[] {
   if (format === "trufflehog" || format === "nuclei") return [{ tool: format, scope: null }];
   if (format === "devin") return [{ tool: "Devin", scope: null }];
+  // every provider the sync looked at, findings or not: a clean account verifies that account's fixes
+  if (format === "prowler")
+    return list(obj(obj(values[0]).prowler).providers).map((p: any) => ({
+      tool: "Prowler",
+      scope: obj(p).uid ? `${clean(obj(p).type, 40)}|${clean(obj(p).uid, 200)}` : null,
+    }));
   if (format === "sarif")
     return values.flatMap((v) =>
       (Array.isArray(obj(v).runs) ? obj(v).runs : []).map((r: any) => ({ tool: clean(obj(obj(r.tool).driver).name, 60) || "SARIF", scope: null })),
@@ -451,7 +520,9 @@ export function parseReport(text: string, format?: string): Parsed[] {
           ? fromOcsf(items)
           : fmt === "devin"
             ? fromDevin(items)
-            : fromNuclei(items);
+            : fmt === "prowler"
+              ? fromProwler(list(obj(values[0]).items))
+              : fromNuclei(items);
   const byKey = new Map<string, Parsed>();
   for (const p of parsed) {
     const k = `${p.tool}|${p.rule}|${p.key}`;

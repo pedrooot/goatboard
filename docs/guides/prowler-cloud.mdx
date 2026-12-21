@@ -1,0 +1,118 @@
+---
+title: "Prowler Cloud"
+description: "Sync Prowler Cloud's findings into the board, re-scan a fix, and mute what you accept."
+---
+
+[Prowler Cloud](https://cloud.prowler.com) scans your cloud accounts, clusters and SaaS on a schedule. The board talks
+to its [API](https://api.prowler.com/api/v1/docs) so you don't have to download and import reports:
+
+| | What happens |
+|---|---|
+| [**Sync**](#sync-findings) | What fails in each provider's latest scan becomes a task. What Prowler stops reporting verifies the board's fix. |
+| [**Re-scan**](#re-scan-a-fix) | Prowler re-runs a finding's checks on its resources only, to check a fix without a full scan. |
+| [**Mute**](#mute-in-prowler) | Dismissing a finding can also mute it in Prowler, with the same reason. |
+| [**Triage**](#triage) | Optional: Prowler shows a finding as *remediating* while an agent works on it. |
+
+The findings are the same as those in Prowler's [OCSF output](/guides/security-findings#formats), with the same
+tool, check and finding id. A report imported by hand and a sync land on **the same task**, so you can switch
+between them.
+
+<Note>
+  This integration follows Prowler's public OpenAPI schema (API version 1.56). It is tested against a stand-in for that API,
+  not against a live tenant. Tell us what does not match.
+</Note>
+
+## Set it up
+
+<Steps>
+  <Step title="Create an API key">
+    In Prowler Cloud, create an API key from your profile (**Profile → Account**). You need the *Manage account*
+    permission. The key has your permissions, so a key for a user who can only read findings and start scans is
+    enough. Copy it: Prowler shows it once.
+  </Step>
+  <Step title="Start the board with it">
+    ```bash
+    PROWLER_API_KEY=<your key> npm start
+    ```
+    The key stays in the board's environment. It is not stored in `board.db`, the API and the UI never show it, and
+    it is never put in an error. No agent run ever gets it, even if you name it in `BOARD_AGENT_ENV`. For Prowler
+    App on your own servers, also set `PROWLER_API_URL`, for example `https://prowler.example.com/api/v1`.
+  </Step>
+  <Step title="Choose what to sync">
+    Open **Settings → Integrations → Prowler Cloud**:
+
+    - **Providers**: every connected provider by default. Tick only some to narrow the sync.
+    - **Working directory**: give one if the infrastructure is code in a repository, so agents can fix it there.
+      Leave it empty and the tasks have no working directory; you fix those in the cloud yourself.
+    - **Sync**: by hand, hourly, every six hours or daily.
+  </Step>
+</Steps>
+
+## Sync findings
+
+There are three ways to sync: **Sync now**, the schedule, or `board prowler sync`. Each one reads the latest
+findings of every chosen provider (`GET /findings/latest`, failed ones, with their resources) and imports them like
+a [scanner's report](/guides/security-findings) with the tool **Prowler**:
+
+| Prowler says | On the board |
+|---|---|
+| `FAIL` | A task in *Backlog*, or the existing one, found by the finding's `uid` |
+| `FAIL`, muted | Muted: no task, and not taken for fixed |
+| No longer reported | If its task is *Done*, the fix is **verified**. If not, the task says Prowler no longer sees it. |
+
+Each task gets:
+
+- the check's title, description and risk, plus Prowler's own line about the resource (`status_extended`);
+- the recommended fix and its link;
+- the severity;
+- one place per resource: provider, account, region and resource.
+
+The minimum severity in the settings leaves out the rest. It is `low` by default, so *informational* findings are
+left out.
+
+Each sync covers only the accounts it read. A provider with nothing failing still counts, so its fixes are verified.
+A provider left out of the sync says nothing about its findings.
+
+## Re-scan a fix
+
+When an agent or you have fixed a finding, waiting for the next full scan is slow. A Prowler finding's task has
+**Re-scan in Prowler** in its details, and so does `board prowler rescan <id>`. It asks Prowler for a *partial scan*
+(`POST /scans` with `resource_uids`). This re-runs only the checks the latest scan reported for the finding's
+resources, at most ten. The next sync then verifies the fix, or keeps the task open.
+
+Prowler refuses a partial scan while another scan of the provider is running or queued. The board tells you so; try
+again when that scan ends.
+
+## Mute in Prowler
+
+**Dismiss** on a Prowler finding has a **mute in Prowler** box, ticked by default. It creates a
+mute rule in Prowler for that finding,
+with your reason. Then it dismisses the finding on the board with the same reason. If Prowler refuses, the finding
+stays open. From the terminal: `board prowler mute <id> -m "reason"`.
+
+To dismiss it on the board only, untick the box. Prowler will go on reporting it.
+
+## Triage
+
+Turn on **Triage in Prowler** to keep Prowler's triage in step with the board, for findings synced from it:
+
+| The task moves to | Prowler's triage status |
+|---|---|
+| *In progress* or *Review* | `remediating` |
+| *Backlog* or *To do* | `open` |
+
+Each change carries a note naming the task. The board never marks a finding resolved: Prowler does that itself when
+a scan no longer finds it.
+
+## What the board needs from the API
+
+| Call | For |
+|---|---|
+| `GET /providers` | The list of providers |
+| `GET /findings/latest` | Syncing |
+| `POST /scans` | **Re-scan** |
+| `POST /mute-rules` | **Mute in Prowler** |
+| `GET`, `PATCH /findings/{uid}/triage` | **Triage**, when it is on |
+
+All calls use the `Authorization: Api-Key …` header and JSON:API. A Prowler role that allows reading findings, starting
+scans and managing mute rules is enough. Without the scan or mute permissions, only those two buttons fail.
