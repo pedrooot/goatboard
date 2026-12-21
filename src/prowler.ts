@@ -15,17 +15,24 @@ import { clean, dismissFinding, getFinding, type ImportResult, importFindings, S
  * where it is kept encrypted (credentials.ts) together with the API it belongs to.
  */
 
-const DEFAULT_API = "https://api.prowler.com/api/v1";
+/** Prowler Cloud's API: the only one the board talks to. */
+const CLOUD_API = "https://api.prowler.com/api/v1";
 interface Saved extends Record<string, string> {
   api_key: string;
-  api_url: string;
 }
 const fromEnv = () => !!process.env.PROWLER_API_KEY;
 const saved = () => (fromEnv() ? null : credentials.read<Saved>("prowler"));
-/** The API in use: a saved key is only ever sent to the API it was saved with. */
-export const API = () => (saved()?.api_url || process.env.PROWLER_API_URL || DEFAULT_API).replace(/\/+$/, "");
+/**
+ * Always Prowler Cloud. PROWLER_API_URL exists for tests, and is taken only when it points at this machine, so the key
+ * can never be sent to another server.
+ */
+export const API = () => {
+  const local = process.env.PROWLER_API_URL ?? "";
+  return /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/[A-Za-z0-9/_-]*$/.test(local) ? local.replace(/\/+$/, "") : CLOUD_API;
+};
 const key = () => (fromEnv() ? (process.env.PROWLER_API_KEY ?? "") : (saved()?.api_key ?? ""));
-const KEY = /^[A-Za-z0-9._-]{16,500}$/;
+/** Prowler's API keys: `pk_`, a prefix, a dot and a token in URL-safe base64, padded with `=`. */
+const KEY = /^pk_[A-Za-z0-9._=-]{16,1000}$/;
 
 /** Whether the board can talk to Prowler Cloud: an API key, from its environment or saved in Settings. */
 export const configured = () => KEY.test(key());
@@ -149,37 +156,21 @@ export const state = () => ({
   ...getSettings(),
 });
 
-/** The API URL a person typed: https, or http to this machine only, with no user name or password in it. */
-function checkApi(raw: unknown): string {
-  if (raw == null || raw === "") return DEFAULT_API;
-  let u: URL;
-  try {
-    u = new URL(String(raw).trim());
-  } catch {
-    throw new board.BoardError("api_url must be a URL, such as https://api.prowler.com/api/v1");
-  }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new board.BoardError("api_url must use https (http only to this machine)");
-  if (u.username || u.password || u.search || u.hash) throw new board.BoardError("api_url must be a plain URL, with no user name, password or query");
-  return u.toString().replace(/\/+$/, "");
-}
-
 /**
  * Saves an API key typed in Settings, once Prowler accepts it: the board asks for one provider with it first. A key
  * in the environment wins, and is changed there.
  */
-export async function setCredentials(input: { api_key?: unknown; api_url?: unknown }) {
+export async function setCredentials(input: { api_key?: unknown }) {
   if (fromEnv()) throw new board.BoardError("the key comes from PROWLER_API_KEY in the board's environment: change it there", 409);
   const k = typeof input.api_key === "string" ? input.api_key.trim() : "";
-  if (!KEY.test(k)) throw new board.BoardError("paste the whole API key Prowler showed you");
-  const api = checkApi(input.api_url);
+  if (!KEY.test(k)) throw new board.BoardError("paste the whole API key Prowler showed you: it starts with pk_");
   try {
-    await request({ api, key: k }, "GET", "/providers?page%5Bsize%5D=1");
+    await request({ api: API(), key: k }, "GET", "/providers?page%5Bsize%5D=1");
   } catch (e) {
     const m = (e as Error).message;
     throw new board.BoardError(/^could not reach/.test(m) ? `The board could not check the key: ${m}` : `Prowler did not take this key: ${m}`, 400);
   }
-  credentials.save("prowler", { api_key: k, api_url: api });
+  credentials.save("prowler", { api_key: k });
   return state();
 }
 

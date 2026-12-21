@@ -98,7 +98,7 @@ See [Security findings](/guides/security-findings).
 | `DELETE` | `/api/devin/sessions/:sid` | Stop following a session (it goes on in Devin). |
 | `GET` | `/api/prowler` | [Prowler Cloud](/guides/prowler-cloud): `configured`, `api`, `providers` (ids; empty for every connected one), `workdir`, `sync_minutes`, `min_severity`, `triage`, and `credentials` (`source` and `hint`, as for Devin). Never the key. |
 | `PATCH` | `/api/prowler` | Change `providers` (Prowler provider ids), `workdir` (or `null`), `sync_minutes` (`0`, or 15–1440), `min_severity` or `triage`. |
-| `PUT` | `/api/prowler/credentials` | Save `api_key` and an optional `api_url` (`https`, or `http` to this machine), encrypted, once Prowler accepts them. `400` if it does not, `409` if `PROWLER_API_KEY` is set. Answers the state above. |
+| `PUT` | `/api/prowler/credentials` | Save `api_key`, encrypted, once Prowler Cloud accepts it. `400` if it does not, `409` if `PROWLER_API_KEY` is set. Answers the state above. |
 | `DELETE` | `/api/prowler/credentials` | Forget the saved key. `409` if `PROWLER_API_KEY` is set. |
 | `GET` | `/api/prowler/providers` | Prowler's providers: `id`, `type`, `uid`, `alias`, `connected`. |
 | `POST` | `/api/prowler/sync` | Import the latest failed findings of the chosen providers. Answers what the import did, and `providers`. |

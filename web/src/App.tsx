@@ -1589,11 +1589,8 @@ function ProwlerSettings({ guard }: { guard: Guard }) {
     <Credentials
       state={s.credentials}
       envName="PROWLER_API_KEY"
-      fields={[
-        { name: "api_key", label: L.credApiKey, placeholder: L.prowlerKeyPlaceholder, secret: true },
-        { name: "api_url", label: L.prowlerApiUrl, placeholder: "https://api.prowler.com/api/v1", optional: true },
-      ]}
-      onSave={(v) => api.setProwlerCredentials(v as { api_key: string; api_url?: string }).then(setS)}
+      fields={[{ name: "api_key", label: L.credApiKey, placeholder: L.prowlerKeyPlaceholder, secret: true }]}
+      onSave={(v) => api.setProwlerCredentials(v as { api_key: string }).then(setS)}
       onRemove={() => api.removeProwlerCredentials().then(setS)}
     />
   );

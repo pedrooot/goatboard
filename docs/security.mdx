@@ -141,8 +141,8 @@ service and keeps it only if the service accepts it.
 - **Never an agent's.** No MCP tool uses these keys, and runs never get them, whatever `BOARD_AGENT_ENV` says.
 - **A changed token.** If the board token changes (a new `board.token`, or `BOARD_TOKEN`), saved keys can no longer
   be decrypted. Settings says so and asks for them again.
-- **Saved for one place.** A Prowler key is saved together with its API URL and is only ever sent there, whatever
-  `PROWLER_API_URL` says. That URL must be `https`, or `http` to this machine only.
+- **Sent to one place.** A Prowler key only ever goes to Prowler Cloud's API, `https://api.prowler.com/api/v1`. The
+  API URL cannot be changed, so a key cannot be sent to another server.
 - **The environment wins.** A key given in the environment is used instead of a saved one, and is changed there.
 
 Like the board token, these keys cannot be fenced off from code that runs with your rights. An agent whose tools can
