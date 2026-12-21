@@ -166,6 +166,7 @@ const es = {
   devinSyncEvery: "Sincronizar",
   devinSyncOptions: { 0: "A mano", 60: "Cada hora", 360: "Cada 6 h", 1440: "Cada día" } as Record<number, string>,
   devinSyncNow: "Sincronizar ahora",
+  syncing: "Sincronizando…",
   devinSynced: (r: { repo_name: string; result?: { total: number; created: number[]; verified: number[] }; error?: string }) =>
     r.error
       ? `${r.repo_name}: ${r.error}`
@@ -675,6 +676,7 @@ const en: Dict = {
   devinSyncEvery: "Sync",
   devinSyncOptions: { 0: "By hand", 60: "Hourly", 360: "Every 6 h", 1440: "Daily" },
   devinSyncNow: "Sync now",
+  syncing: "Syncing…",
   devinSynced: (r) =>
     r.error
       ? `${r.repo_name}: ${r.error}`
