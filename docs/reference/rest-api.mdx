@@ -87,15 +87,19 @@ See [Security findings](/guides/security-findings).
 | Method | Path | |
 |---|---|---|
 | `POST` | `/api/findings/import` | Turn a scanner's report into tasks. Answers `201` with what happened. Accepts bodies up to 32 MB. |
-| `GET` | `/api/devin` | [Devin Security](/guides/devin): `configured`, `org_id`, `repos` (`repo_name`, `workdir`), `sync_minutes`, `min_severity`, `max_acu` and the latest `sessions`. Never the key. |
+| `GET` | `/api/devin` | [Devin Security](/guides/devin): `configured`, `org_id`, `repos` (`repo_name`, `workdir`), `sync_minutes`, `min_severity`, `max_acu`, the latest `sessions`, and `credentials`: `source` (`env`, `saved`, `unreadable` or `null`) and `hint` (the key's last four characters). Never the key. |
 | `PATCH` | `/api/devin` | Change `repos` (up to 50), `sync_minutes` (`0`, or 15–1440), `min_severity` or `max_acu` (1–1000, or `null`). |
+| `PUT` | `/api/devin/credentials` | Save `api_key` and `org_id`, encrypted, once Devin does not turn them down. `400` if it does, `409` if `DEVIN_API_KEY` is set. Answers the state above. |
+| `DELETE` | `/api/devin/credentials` | Forget the saved key. `409` if `DEVIN_API_KEY` is set. |
 | `POST` | `/api/devin/sync` | Import Devin's findings for every repository in the settings, or for `repo_name`. Answers a list of `{ repo_name, result }` or `{ repo_name, error }`. |
 | `POST` | `/api/tasks/:id/devin/remediate` | Ask Devin to fix the finding it reported in this task. `409` if it is not a Devin finding or Devin is already on it. |
 | `POST` | `/api/tasks/:id/devin/handoff` | Hand the task to a new Devin session, with an optional `note`. Answers `{ session_id, url }`. |
 | `GET` | `/api/tasks/:id/devin` | The task's Devin sessions: `status`, `detail`, `url`, `prs` (JSON list), `acus`, `open`. |
 | `DELETE` | `/api/devin/sessions/:sid` | Stop following a session (it goes on in Devin). |
-| `GET` | `/api/prowler` | [Prowler Cloud](/guides/prowler-cloud): `configured`, `api`, `providers` (ids; empty for every connected one), `workdir`, `sync_minutes`, `min_severity`, `triage`. Never the key. |
+| `GET` | `/api/prowler` | [Prowler Cloud](/guides/prowler-cloud): `configured`, `api`, `providers` (ids; empty for every connected one), `workdir`, `sync_minutes`, `min_severity`, `triage`, and `credentials` (`source` and `hint`, as for Devin). Never the key. |
 | `PATCH` | `/api/prowler` | Change `providers` (Prowler provider ids), `workdir` (or `null`), `sync_minutes` (`0`, or 15–1440), `min_severity` or `triage`. |
+| `PUT` | `/api/prowler/credentials` | Save `api_key` and an optional `api_url` (`https`, or `http` to this machine), encrypted, once Prowler accepts them. `400` if it does not, `409` if `PROWLER_API_KEY` is set. Answers the state above. |
+| `DELETE` | `/api/prowler/credentials` | Forget the saved key. `409` if `PROWLER_API_KEY` is set. |
 | `GET` | `/api/prowler/providers` | Prowler's providers: `id`, `type`, `uid`, `alias`, `connected`. |
 | `POST` | `/api/prowler/sync` | Import the latest failed findings of the chosen providers. Answers what the import did, and `providers`. |
 | `POST` | `/api/tasks/:id/prowler/rescan` | Ask Prowler for a partial scan of the finding's resources. Answers `202` with `{ scan_id, resources }`; `409` if it is not a synced Prowler finding or Prowler is already scanning that provider. |

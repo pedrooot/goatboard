@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import * as credentials from "./credentials.ts";
 import * as board from "./db.ts";
 import { clean, getFinding, type ImportResult, importFindings, SEVERITIES, type Severity } from "./findings.ts";
 import { forgeOf, repoOf, rootOf } from "./github.ts";
@@ -12,15 +13,24 @@ import { parseRemote } from "./gitlab.ts";
  * - the board follows those sessions and posts what they did (pull requests, a wait for the person) in the task.
  *
  * Only the person: Devin works in Devin's cloud, with Devin's credentials, and every session costs credits. No agent
- * of the board can call Devin, and DEVIN_API_KEY never reaches a run (runner.ts's agentEnv).
+ * of the board can call Devin, and its key never reaches a run. The key and organization come from DEVIN_API_KEY and
+ * DEVIN_ORG_ID (dropped by runner.ts's agentEnv), or else from Settings, where they are kept encrypted
+ * (credentials.ts).
  */
 
 export const API = () => (process.env.DEVIN_API_URL ?? "https://api.devin.ai").replace(/\/+$/, "");
-const key = () => process.env.DEVIN_API_KEY ?? "";
-const org = () => process.env.DEVIN_ORG_ID ?? "";
+interface Saved extends Record<string, string> {
+  api_key: string;
+  org_id: string;
+}
+const fromEnv = () => !!process.env.DEVIN_API_KEY;
+const saved = () => (fromEnv() ? null : credentials.read<Saved>("devin"));
+const key = () => (fromEnv() ? (process.env.DEVIN_API_KEY ?? "") : (saved()?.api_key ?? ""));
+const org = () => (fromEnv() ? (process.env.DEVIN_ORG_ID ?? "") : (saved()?.org_id ?? ""));
+const KEY = /^cog_[A-Za-z0-9_-]{8,500}$/;
 
-/** Whether the board can talk to Devin: an API key and an organization id in its environment. */
-export const configured = () => /^cog_[A-Za-z0-9_-]{8,}$/.test(key()) && ORG.test(org());
+/** Whether the board can talk to Devin: an API key and an organization id, from its environment or saved in Settings. */
+export const configured = () => KEY.test(key()) && ORG.test(org());
 const ORG = /^[A-Za-z0-9_-]{1,100}$/;
 /** Ids Devin hands back, before they go into a path. */
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
@@ -31,12 +41,16 @@ export class DevinError extends board.BoardError {}
 
 /** One call to the API. Errors carry Devin's status and its short reason, never the key. */
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  if (!configured()) throw new DevinError("Devin is not set up: start the board with DEVIN_API_KEY and DEVIN_ORG_ID", 400);
+  if (!configured()) throw new DevinError("Devin is not set up: add its API key and organization in Settings → Integrations", 400);
+  return request<T>({ key: key(), org: org() }, method, path, body);
+}
+
+async function request<T>(to: { key: string; org: string }, method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API()}/v3/organizations/${encodeURIComponent(org())}${path}`, {
+    res = await fetch(`${API()}/v3/organizations/${encodeURIComponent(to.org)}${path}`, {
       method,
-      headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json", Accept: "application/json" },
+      headers: { Authorization: `Bearer ${to.key}`, "Content-Type": "application/json", Accept: "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: "error",
       signal: AbortSignal.timeout(30_000),
@@ -52,7 +66,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       reason = j.detail?.toString?.() ?? j.message ?? j.error ?? text;
     } catch {}
     throw new DevinError(
-      `Devin answered ${res.status}: ${clean(String(reason), 200).split(key()).join("…") || res.statusText}`,
+      `Devin answered ${res.status}: ${clean(String(reason), 200).split(to.key).join("…") || res.statusText}`,
       res.status === 404 ? 404 : res.status === 409 ? 409 : 502,
     );
   }
@@ -112,9 +126,42 @@ export function setSettings(patch: Partial<DevinSettings>): DevinSettings {
 }
 
 /** What the UI and the API show: never the key. */
+/**
+ * Saves a key and organization typed in Settings, unless Devin turns them down: the board lists one session with them
+ * first. A key in the environment wins, and is changed there.
+ */
+export async function setCredentials(input: { api_key?: unknown; org_id?: unknown }) {
+  if (fromEnv()) throw new board.BoardError("the key comes from DEVIN_API_KEY in the board's environment: change it there", 409);
+  const k = typeof input.api_key === "string" ? input.api_key.trim() : "";
+  const o = typeof input.org_id === "string" ? input.org_id.trim() : "";
+  if (!KEY.test(k)) throw new board.BoardError("paste the whole API key Devin showed you: it starts with cog_");
+  if (!ORG.test(o)) throw new board.BoardError("the organization id is on Devin's API settings page, such as org-…");
+  try {
+    await request({ key: k, org: o }, "GET", "/sessions?limit=1");
+  } catch (e) {
+    // turned down (bad key, no access, unknown organization) or no answer is a no; another error says nothing of the key
+    if (/^Devin answered (401|403|404)\b|^could not reach/.test((e as Error).message))
+      throw new board.BoardError(
+        /^could not reach/.test((e as Error).message)
+          ? `The board could not check the key: ${(e as Error).message}`
+          : `Devin did not take this key and organization: ${(e as Error).message}`,
+        400,
+      );
+  }
+  credentials.save("devin", { api_key: k, org_id: o });
+  return state();
+}
+
+export function removeCredentials() {
+  if (fromEnv()) throw new board.BoardError("the key comes from DEVIN_API_KEY in the board's environment: remove it there", 409);
+  credentials.remove("devin");
+  return state();
+}
+
 export const state = () => ({
   configured: configured(),
   org_id: configured() ? org() : null,
+  credentials: { source: fromEnv() ? "env" : credentials.status("devin"), hint: configured() ? credentials.hint(key()) : null },
   ...getSettings(),
   sessions: listSessions(),
 });

@@ -30,13 +30,13 @@ between them.
     permission. The key has your permissions, so a key for a user who can only read findings and start scans is
     enough. Copy it: Prowler shows it once.
   </Step>
-  <Step title="Start the board with it">
-    ```bash
-    PROWLER_API_KEY=<your key> npm start
-    ```
-    The key stays in the board's environment. It is not stored in `board.db`, the API and the UI never show it, and
-    it is never put in an error. No agent run ever gets it, even if you name it in `BOARD_AGENT_ENV`. For Prowler
-    App on your own servers, also set `PROWLER_API_URL`, for example `https://prowler.example.com/api/v1`.
+  <Step title="Paste it in the board">
+    Open **Settings → Integrations → Prowler Cloud**, paste the key and press **Connect**. For Prowler App on your
+    own servers, also give its **API URL**, for example `https://prowler.example.com/api/v1`.
+
+    The board first asks Prowler for one provider with the key, and saves it only if Prowler accepts it. Then it
+    keeps it [encrypted](/security#keys-for-outside-services) and shows only its last four characters. **Remove the
+    key** forgets it.
   </Step>
   <Step title="Choose what to sync">
     Open **Settings → Integrations → Prowler Cloud**:
@@ -47,6 +47,14 @@ between them.
     - **Sync**: by hand, hourly, every six hours or daily.
   </Step>
 </Steps>
+
+<Accordion title="Or give the key in the board's environment">
+  ```bash
+  PROWLER_API_KEY=<your key> PROWLER_API_URL=https://prowler.example.com/api/v1 npm start
+  ```
+  A key in the environment wins over one saved in Settings, and Settings shows that it comes from there. Change or
+  remove it there. `PROWLER_API_URL` is needed only for your own Prowler App.
+</Accordion>
 
 ## Sync findings
 

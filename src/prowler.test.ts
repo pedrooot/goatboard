@@ -48,6 +48,8 @@ const board = await import("./db.ts");
 const findings = await import("./findings.ts");
 const prowler = await import("./prowler.ts");
 const { agentEnv } = await import("./runner.ts");
+const credentials = await import("./credentials.ts");
+credentials.unlock("b".repeat(43));
 
 const P1 = "11111111-1111-4111-8111-111111111111";
 const P2 = "22222222-2222-4222-8222-222222222222";
@@ -216,7 +218,7 @@ describe("syncing", () => {
     try {
       seen.length = 0;
       assert.equal(prowler.state().configured, false);
-      await assert.rejects(prowler.sync(), /PROWLER_API_KEY/);
+      await assert.rejects(prowler.sync(), /not set up: add an API key in Settings/);
       assert.equal(seen.length, 0);
     } finally {
       process.env.PROWLER_API_KEY = saved;
@@ -327,6 +329,66 @@ describe("triage", () => {
     } finally {
       prowler.stopProwler();
     }
+  });
+});
+
+describe("a key typed in Settings", () => {
+  // built here, so that no key-shaped string sits in the source
+  const TYPED = ["pk", "typed", "abcdef0123456789"].join("_");
+  async function withoutEnv(fn: () => Promise<void>) {
+    const saved = process.env.PROWLER_API_KEY;
+    delete process.env.PROWLER_API_KEY;
+    try {
+      await fn();
+    } finally {
+      process.env.PROWLER_API_KEY = saved;
+      credentials.remove("prowler");
+    }
+  }
+
+  test("is tried first: one Prowler turns down is not saved", () =>
+    withoutEnv(async () => {
+      routes["GET /api/v1/providers"] = () => [401, { errors: [{ detail: "Invalid API key." }] }];
+      await assert.rejects(prowler.setCredentials({ api_key: TYPED, api_url: process.env.PROWLER_API_URL }), /did not take this key.*401/);
+      assert.equal(prowler.state().configured, false);
+      assert.equal(prowler.state().credentials.source, null);
+      await assert.rejects(prowler.setCredentials({ api_key: "short" }), /whole API key/);
+      await assert.rejects(prowler.setCredentials({ api_key: TYPED, api_url: "http://prowler.example.com/api/v1" }), /https/);
+      await assert.rejects(prowler.setCredentials({ api_key: TYPED, api_url: "https://u:p@prowler.example.com" }), /plain URL/);
+    }));
+
+  test("one Prowler takes is kept encrypted, used with its own API, and never shown", () =>
+    withoutEnv(async () => {
+      fake([provider(P1, "555")], { [P1]: [] });
+      const api = process.env.PROWLER_API_URL!;
+      const st = await prowler.setCredentials({ api_key: TYPED, api_url: `${api}/` });
+      assert.equal(st.configured, true);
+      assert.deepEqual(st.credentials, { source: "saved", hint: `…${TYPED.slice(-4)}` });
+      assert.equal(st.api, api);
+      assert.ok(!JSON.stringify(st).includes(TYPED));
+      const row = board.db.prepare("SELECT value FROM settings WHERE key = 'credential:prowler'").get() as { value: string };
+      assert.ok(!row.value.includes(TYPED));
+
+      // the saved API wins over PROWLER_API_URL: the key only ever goes where it was saved for
+      process.env.PROWLER_API_URL = "https://elsewhere.example/api/v1";
+      try {
+        seen.length = 0;
+        await prowler.sync();
+        assert.ok(seen.length > 0 && seen.every((s) => s.auth === `Api-Key ${TYPED}`));
+      } finally {
+        process.env.PROWLER_API_URL = api;
+      }
+
+      const gone = prowler.removeCredentials();
+      assert.equal(gone.configured, false);
+      assert.equal(gone.credentials.source, null);
+    }));
+
+  test("a key in the environment wins, and is not changed from Settings", async () => {
+    const st = prowler.state();
+    assert.equal(st.credentials.source, "env");
+    await assert.rejects(prowler.setCredentials({ api_key: TYPED }), /PROWLER_API_KEY/);
+    assert.throws(() => prowler.removeCredentials(), /PROWLER_API_KEY/);
   });
 });
 
