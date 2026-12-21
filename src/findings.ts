@@ -19,7 +19,7 @@ export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const
 export type Severity = (typeof SEVERITIES)[number];
 export const FINDING_KINDS = ["code", "dependency", "secret", "cloud", "web"] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
-export const FORMATS = ["sarif", "trufflehog", "ocsf", "nuclei"] as const;
+export const FORMATS = ["sarif", "trufflehog", "ocsf", "nuclei", "devin"] as const;
 export type Format = (typeof FORMATS)[number];
 
 /** One finding as read from a report, before it is on the board. */
@@ -44,6 +44,8 @@ export interface Parsed {
   scope: string | null;
   /** muted in the scanner (a Prowler mutelist): still there, so not fixed, but the person chose not to act on it */
   muted?: boolean;
+  /** the scanner's own ids, as JSON, for acting on the finding there (Devin's finding and scan) */
+  ref?: string;
 }
 
 /** The board's priorities are none, low, medium and urgent. */
@@ -321,6 +323,54 @@ function fromNuclei(items: any[]): Parsed[] {
   });
 }
 
+const DEVIN_SEVERITY: Record<string, Severity> = { critical: "critical", high: "high", medium: "medium", low: "low" };
+/** Ids Devin gives its findings and scans: short and plain, as they go into its API's paths. */
+const DEVIN_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * Devin Security's findings (GET /v3/organizations/{org}/code-scans/findings), as a page of the API or its items.
+ * Resolved ones are left out, so that a sync verifies the board's fixes; dismissed ones and those Devin's validation
+ * found false are muted: still there, but nothing to do.
+ */
+function fromDevin(items: any[]): Parsed[] {
+  return items.flatMap((it) => {
+    const id = str(it.finding_id);
+    if (!DEVIN_ID.test(id) || it.status === "resolved") return [];
+    const scan = str(it.scan_id);
+    const repo = clean(it.repo_name, 200);
+    const where = (Array.isArray(it.reference_snippets) ? it.reference_snippets : [])
+      .slice(0, 20)
+      .map((r: any) => {
+        const f = clean(obj(r).file_path, 260);
+        const line = Number.isInteger(obj(r).start_line) ? `:${obj(r).start_line}` : "";
+        return f && `${f}${line}`;
+      })
+      .filter(Boolean) as string[];
+    const category = clean(it.category, 120);
+    const validated =
+      it.validation_result === "confirmed" ? "Devin confirmed it." : it.validation_result === "inconclusive" ? "Devin could not confirm it." : "";
+    const fix = safeLink(it.pr_url);
+    return [
+      {
+        tool: "Devin",
+        kind: "code" as const,
+        rule: category || "devin",
+        title: clean(it.title, 140) || category || "Devin finding",
+        severity: DEVIN_SEVERITY[str(it.severity)] ?? "medium",
+        cwe: cweOf(it.title, category, it.description),
+        locations: where.length ? where : [repo].filter(Boolean),
+        detail: clean([it.description, validated, fix && `Devin opened a fix: ${fix}`].filter(Boolean).join(" "), 1500),
+        fix: clean(it.recommendation, 800),
+        link: safeLink(it.url),
+        key: id,
+        scope: null,
+        muted: it.status === "dismissed" || it.validation_result === "false_positive",
+        ref: JSON.stringify({ finding_id: id, scan_id: DEVIN_ID.test(scan) ? scan : null, repo_name: repo || null }),
+      },
+    ];
+  });
+}
+
 /** Only plain web links make it into a task. */
 /** A link worth showing: http(s), printable ASCII only (no bidi tricks, no mentions), and no credentials in it. */
 function safeLink(v: unknown): string | null {
@@ -350,6 +400,10 @@ function readJson(text: string): unknown[] {
   }
 }
 
+/** A page of an API ({ items: [...], end_cursor }) is its items. */
+const unwrap = (values: unknown[]): unknown[] =>
+  values.length === 1 && Array.isArray(obj(values[0]).items) && "has_next_page" in obj(values[0]) ? [obj(values[0]).items] : values;
+
 /** Which format a report is in, from its shape. */
 export function detectFormat(values: unknown[]): Format {
   const first = values[0];
@@ -359,7 +413,8 @@ export function detectFormat(values: unknown[]): Format {
   if ("DetectorName" in sample || "SourceMetadata" in sample) return "trufflehog";
   if ("template-id" in sample || "templateID" in sample) return "nuclei";
   if ("finding_info" in sample || "class_uid" in sample) return "ocsf";
-  throw new board.BoardError("unknown report format: expected SARIF, trufflehog JSON, OCSF JSON (Prowler) or Nuclei JSON lines");
+  if ("finding_id" in sample && "scan_id" in sample) return "devin";
+  throw new board.BoardError("unknown report format: expected SARIF, trufflehog JSON, OCSF JSON (Prowler), Nuclei JSON lines or Devin findings");
 }
 
 /** What a scan covered: a tool, and for some tools the part it looked at (see Parsed.scope). */
@@ -371,6 +426,7 @@ interface Scanned {
 /** The tools that ran, even when they found nothing: a clean scan verifies earlier fixes too. */
 function scannedWith(values: unknown[], format: Format): Scanned[] {
   if (format === "trufflehog" || format === "nuclei") return [{ tool: format, scope: null }];
+  if (format === "devin") return [{ tool: "Devin", scope: null }];
   if (format === "sarif")
     return values.flatMap((v) =>
       (Array.isArray(obj(v).runs) ? obj(v).runs : []).map((r: any) => ({ tool: clean(obj(obj(r.tool).driver).name, 60) || "SARIF", scope: null })),
@@ -383,7 +439,7 @@ function scannedWith(values: unknown[], format: Format): Scanned[] {
 /** Every finding in a report, with the copies it repeats merged into one. */
 export function parseReport(text: string, format?: string): Parsed[] {
   if (format && !FORMATS.includes(format as Format)) throw new board.BoardError(`unknown format: ${format} (one of ${FORMATS.join(", ")})`);
-  const values = readJson(text);
+  const values = unwrap(readJson(text));
   const fmt = (format as Format | undefined) ?? detectFormat(values);
   const items = values.length === 1 && Array.isArray(values[0]) ? (values[0] as unknown[]) : values;
   const parsed =
@@ -393,7 +449,9 @@ export function parseReport(text: string, format?: string): Parsed[] {
         ? fromTrufflehog(items)
         : fmt === "ocsf"
           ? fromOcsf(items)
-          : fromNuclei(items);
+          : fmt === "devin"
+            ? fromDevin(items)
+            : fromNuclei(items);
   const byKey = new Map<string, Parsed>();
   for (const p of parsed) {
     const k = `${p.tool}|${p.rule}|${p.key}`;
@@ -499,7 +557,7 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
   const empty = !opts.report.trim();
   if (empty && opts.format !== "trufflehog" && opts.format !== "nuclei")
     throw new board.BoardError("the report is empty (for a clean trufflehog or Nuclei scan, name the format)");
-  const values = empty ? [] : readJson(opts.report);
+  const values = empty ? [] : unwrap(readJson(opts.report));
   const format = (opts.format as Format | undefined) ?? detectFormat(values);
   const all = empty ? [] : parseReport(opts.report, format);
   const res: ImportResult = {
@@ -524,7 +582,10 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
       // still reported, so it stays in `reported` above and is neither verified nor gone; its task, if any, is left alone
       res.muted++;
       const known = findingRow(fingerprint(p, workdir));
-      if (known) board.db.prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1, gone_at = NULL WHERE id = ?").run(t, known.id);
+      if (known)
+        board.db
+          .prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1, gone_at = NULL, ref = COALESCE(?, ref) WHERE id = ?")
+          .run(t, p.ref ?? null, known.id);
       continue;
     }
     if (rank(p.severity) > rank(min)) {
@@ -534,7 +595,9 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
     const fp = fingerprint(p, workdir);
     const known = findingRow(fp);
     if (known) {
-      board.db.prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1, gone_at = NULL WHERE id = ?").run(t, known.id);
+      board.db
+        .prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1, gone_at = NULL, ref = COALESCE(?, ref) WHERE id = ?")
+        .run(t, p.ref ?? null, known.id);
       const task = board.getTask(known.task_id);
       if (known.dismissed_reason) res.dismissed++;
       else if (task.status === "done") {
@@ -563,10 +626,10 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
     );
     board.db
       .prepare(
-        `INSERT INTO findings (task_id, fingerprint, tool, kind, rule, severity, cwe, location, first_seen, last_seen, workdir, scope)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO findings (task_id, fingerprint, tool, kind, rule, severity, cwe, location, first_seen, last_seen, workdir, scope, ref)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(task.id, fp, p.tool, p.kind, p.rule, p.severity, p.cwe, p.locations.join("\n") || "(unknown)", t, t, workdir, p.scope);
+      .run(task.id, fp, p.tool, p.kind, p.rule, p.severity, p.cwe, p.locations.join("\n") || "(unknown)", t, t, workdir, p.scope, p.ref ?? null);
     res.created.push(task.id);
   }
 

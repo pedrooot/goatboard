@@ -125,6 +125,14 @@ runs do not count towards the daily budget; a token limit applies. This engine i
 Agent files are read from `agents/`. Two files with the same `name` are both skipped: a name is who an agent is for
 claims, mentions and the security gate's keys, so it may not be ambiguous.
 
+## Devin
+
+With [Devin Security](/guides/devin) set up, only the person syncs Devin's findings, asks Devin to fix one, or hands
+it a task: from the UI, the REST API or the CLI, never through MCP. `DEVIN_API_KEY` lives in the board's environment,
+is never stored, shown or put in an error, and runs never get it, whatever `BOARD_AGENT_ENV` says. Devin works in
+its own cloud with its own access to your repositories, so the board's guard and gate do not cover what it does; its
+pull requests go through your forge's review like anyone's, and the board never merges them.
+
 ## GitHub and GitLab
 
 Agents never push, merge or call GitHub or GitLab. With [Pull requests](/guides/pull-requests) turned on (it is off by
