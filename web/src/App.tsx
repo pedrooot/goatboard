@@ -1461,12 +1461,40 @@ function Credentials({
   );
 }
 
+/** "Sync now": a secondary button that spins while it works, with what the sync did next to it. */
+function SyncButton({ guard, run, disabled }: { guard: Guard; run: () => Promise<string[]>; disabled?: boolean }) {
+  const { t: L } = usePrefs();
+  const [busy, setBusy] = useState(false);
+  const [lines, setLines] = useState<string[]>([]);
+  return (
+    <div className="set-sync">
+      <button
+        type="button"
+        className="btn"
+        disabled={disabled || busy}
+        onClick={() => {
+          setBusy(true);
+          setLines([]);
+          guard(run().then(setLines)).finally(() => setBusy(false));
+        }}
+      >
+        <span className={busy ? "spin" : ""}>{Icon.refresh}</span>
+        {busy ? L.syncing : L.devinSyncNow}
+      </button>
+      {lines.map((line) => (
+        <span className="set-hint" key={line}>
+          {line}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function DevinSettings({ guard }: { guard: Guard }) {
   const { t: L } = usePrefs();
   const [s, setS] = useState<DevinState | null>(null);
   const [repo, setRepo] = useState("");
   const [workdir, setWorkdir] = useState("");
-  const [synced, setSynced] = useState<string[]>([]);
   useEffect(() => {
     api.devin().then(setS, () => {});
   }, []);
@@ -1541,21 +1569,7 @@ function DevinSettings({ guard }: { guard: Guard }) {
               onBlur={(e) => save({ max_acu: e.target.value ? Number(e.target.value) : null })}
             />
           </label>
-          <div className="set-webhook-now">
-            <button
-              type="button"
-              className="btn"
-              disabled={!s.repos.length}
-              onClick={() => guard(api.devinSync().then((rs) => setSynced(rs.map(L.devinSynced))))}
-            >
-              {L.devinSyncNow}
-            </button>
-          </div>
-          {synced.map((line) => (
-            <span className="set-hint" key={line}>
-              {line}
-            </span>
-          ))}
+          <SyncButton guard={guard} disabled={!s.repos.length} run={() => api.devinSync().then((rs) => rs.map(L.devinSynced))} />
           <span className="set-hint">{L.devinHint}</span>
         </div>
       )}
@@ -1568,7 +1582,6 @@ function ProwlerSettings({ guard }: { guard: Guard }) {
   const { t: L } = usePrefs();
   const [s, setS] = useState<ProwlerState | null>(null);
   const [providers, setProviders] = useState<ProwlerProvider[] | null>(null);
-  const [synced, setSynced] = useState<string | null>(null);
   useEffect(() => {
     api.prowler().then(setS, () => {});
   }, []);
@@ -1670,12 +1683,7 @@ function ProwlerSettings({ guard }: { guard: Guard }) {
           ))}
         </div>
       </div>
-      <div className="set-webhook-now">
-        <button type="button" className="btn" onClick={() => guard(api.prowlerSync().then((r) => setSynced(L.prowlerSynced(r))))}>
-          {L.devinSyncNow}
-        </button>
-      </div>
-      {synced && <span className="set-hint">{synced}</span>}
+      <SyncButton guard={guard} run={() => api.prowlerSync().then((r) => [L.prowlerSynced(r)])} />
       <span className="set-hint">{L.prowlerHint}</span>
     </div>
   );

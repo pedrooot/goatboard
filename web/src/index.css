@@ -3041,3 +3041,33 @@ code {
     gap: 4px;
   }
 }
+/* a plain button in settings (Sync now, Add, Save): secondary, so it reads as a button next to the primary ones */
+.settings-body .btn:not(.primary, .ghost, .danger) {
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+.settings-body .btn:not(.primary, .ghost, .danger):hover:not(:disabled) {
+  background: var(--hover);
+}
+.settings-body .btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.set-sync {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.set-sync .set-hint {
+  padding-top: 0;
+}
+.set-sync .btn svg {
+  display: block;
+}
+.set-sync .spin {
+  display: inline-flex;
+  animation: spin 0.9s linear infinite;
+}
