@@ -49,6 +49,8 @@ const board = await import("./db.ts");
 const findings = await import("./findings.ts");
 const devin = await import("./devin.ts");
 const { agentEnv } = await import("./runner.ts");
+const credentials = await import("./credentials.ts");
+credentials.unlock("d".repeat(43));
 
 const ORG = "/v3/organizations/org-test123";
 const finding = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -165,7 +167,7 @@ describe("syncing", () => {
     delete process.env.DEVIN_API_KEY;
     try {
       assert.equal(devin.configured(), false);
-      await assert.rejects(devin.fetchFindings("acme/shop"), /DEVIN_API_KEY and DEVIN_ORG_ID/);
+      await assert.rejects(devin.fetchFindings("acme/shop"), /not set up: add its API key/);
       assert.equal(seen.length, 0);
     } finally {
       process.env.DEVIN_API_KEY = k;
@@ -271,6 +273,52 @@ describe("handing a task to Devin, and following its session", () => {
       "the get path takes the devin- prefix",
     );
     assert.equal(devin.listSessions(t.id)[0].open, 0);
+  });
+});
+
+describe("a key typed in Settings", () => {
+  const TYPED = ["cog", "typed", "abcdef0123456789"].join("_");
+  async function withoutEnv(fn: () => Promise<void>) {
+    const k = process.env.DEVIN_API_KEY;
+    const o = process.env.DEVIN_ORG_ID;
+    delete process.env.DEVIN_API_KEY;
+    delete process.env.DEVIN_ORG_ID;
+    try {
+      await fn();
+    } finally {
+      process.env.DEVIN_API_KEY = k;
+      process.env.DEVIN_ORG_ID = o;
+      credentials.remove("devin");
+    }
+  }
+
+  test("is tried first: a key or organization Devin turns down is not saved", () =>
+    withoutEnv(async () => {
+      routes["GET /v3/organizations/org-typed/sessions"] = () => [401, { detail: "Invalid token" }];
+      await assert.rejects(devin.setCredentials({ api_key: TYPED, org_id: "org-typed" }), /did not take.*401/);
+      routes["GET /v3/organizations/org-typed/sessions"] = () => [404, { detail: "Organization not found" }];
+      await assert.rejects(devin.setCredentials({ api_key: TYPED, org_id: "org-typed" }), /did not take.*404/);
+      assert.equal(devin.state().configured, false);
+      await assert.rejects(devin.setCredentials({ api_key: "nope", org_id: "org-typed" }), /starts with cog_/);
+      await assert.rejects(devin.setCredentials({ api_key: TYPED, org_id: "../x" }), /organization id/);
+    }));
+
+  test("one Devin takes is kept encrypted, used for calls, and never shown", () =>
+    withoutEnv(async () => {
+      routes["GET /v3/organizations/org-typed/sessions"] = () => [200, { items: [] }];
+      const st = await devin.setCredentials({ api_key: TYPED, org_id: "org-typed" });
+      assert.equal(st.configured, true);
+      assert.equal(st.org_id, "org-typed");
+      assert.deepEqual(st.credentials, { source: "saved", hint: `…${TYPED.slice(-4)}` });
+      assert.ok(!JSON.stringify(st).includes(TYPED));
+      assert.equal(seen.at(-1)!.auth, `Bearer ${TYPED}`);
+      assert.equal(devin.removeCredentials().configured, false);
+    }));
+
+  test("a key in the environment wins, and is not changed from Settings", async () => {
+    assert.equal(devin.state().credentials.source, "env");
+    await assert.rejects(devin.setCredentials({ api_key: TYPED, org_id: "org-x" }), /DEVIN_API_KEY/);
+    assert.throws(() => devin.removeCredentials(), /DEVIN_API_KEY/);
   });
 });
 

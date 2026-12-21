@@ -39,6 +39,7 @@ An event looks like this:
 | `task.handled` | The task was marked as handled in *Needs you*. | Empty. |
 | `task.pr` | The board recorded the pull request of a top-level task's branch. | `pr_url`. |
 | `task.merge` | A merge was asked for, approved, done, or called off. | `merge_state`: `requested`, `approved`, `merged`, or `null` when called off or stopped. |
+| `credentials.updated` | A key for an outside service was saved in Settings or removed. Never carries the key. | `name` (`devin` or `prowler`) and `saved`. |
 | `prowler.synced` | Prowler Cloud's findings were synced. | The numbers `providers`, `created` and `verified`. |
 | `prowler.rescan` | Prowler was asked to re-scan a finding's resources. | `resources`, how many. |
 | `devin.synced` | Devin Security's findings for a repository were synced. | `repo_name`, and the numbers `created` and `verified`. |

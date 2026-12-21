@@ -8,6 +8,7 @@ import { streamSSE } from "hono/streaming";
 import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import { auditJsonl } from "./audit.ts";
 import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
+import * as credentials from "./credentials.ts";
 import * as board from "./db.ts";
 import * as devin from "./devin.ts";
 import { taskDiff } from "./diff.ts";
@@ -22,6 +23,8 @@ import * as runner from "./runner.ts";
 
 const app = new Hono<{ Variables: { caller: Caller } }>();
 const BOARD_TOKEN = loadBoardToken();
+// credentials typed in Settings are encrypted under a key derived from the board token (credentials.ts)
+credentials.unlock(BOARD_TOKEN);
 // names other than localhost that the person put a proxy or tunnel on (see hosts.ts); a bad list stops the server
 const ALLOWED_HOSTS = allowedHosts();
 
@@ -172,6 +175,8 @@ app.patch("/api/devin", async (c) => {
   devin.setSettings(await c.req.json());
   return c.json(devin.state());
 });
+app.put("/api/devin/credentials", async (c) => c.json(await devin.setCredentials(await c.req.json())));
+app.delete("/api/devin/credentials", (c) => c.json(devin.removeCredentials()));
 app.post("/api/devin/sync", async (c) => {
   const { repo_name } = await c.req.json<{ repo_name?: string }>().catch(() => ({ repo_name: undefined }));
   if (!repo_name) return c.json(await devin.syncAll(actor(c)));
@@ -196,6 +201,8 @@ app.patch("/api/prowler", async (c) => {
   prowler.setSettings(await c.req.json());
   return c.json(prowler.state());
 });
+app.put("/api/prowler/credentials", async (c) => c.json(await prowler.setCredentials(await c.req.json())));
+app.delete("/api/prowler/credentials", (c) => c.json(prowler.removeCredentials()));
 app.get("/api/prowler/providers", async (c) => c.json(await prowler.listProviders()));
 app.post("/api/prowler/sync", async (c) => c.json(await prowler.sync(actor(c))));
 app.post("/api/tasks/:id/prowler/rescan", async (c) => c.json(await prowler.rescan(id(c.req.param("id"))), 202));

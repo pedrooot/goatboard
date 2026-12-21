@@ -25,12 +25,11 @@ board works with it in four ways:
     In Devin, under **Settings → Devin API**, create a service user key (it starts with `cog_`) with access to code
     scans and sessions, and note your organization id from the top of that page.
   </Step>
-  <Step title="Start the board with them">
-    ```bash
-    DEVIN_API_KEY=cog_… DEVIN_ORG_ID=org-… npm start
-    ```
-    The key stays in the board's environment: it is not stored in `board.db`, the API and the UI never show it, and
-    no agent run ever gets it, even if you name it in `BOARD_AGENT_ENV`.
+  <Step title="Paste them in the board">
+    Open **Settings → Integrations → Devin Security**, paste the key and the organization id, and press
+    **Connect**. The board first lists one session with them, and saves them only if Devin does not turn them down.
+    Then it keeps them [encrypted](/security#keys-for-outside-services) and shows only the key's last four
+    characters. **Remove the key** forgets them.
   </Step>
   <Step title="Pick the repositories">
     In **Settings → Integrations → Devin Security**, add each repository as Devin names it (`owner/repo`), with the working
@@ -38,6 +37,14 @@ board works with it in four ways:
     hours or daily) and the most ACUs one session the board starts may use (10 by default).
   </Step>
 </Steps>
+
+<Accordion title="Or give them in the board's environment">
+  ```bash
+  DEVIN_API_KEY=cog_… DEVIN_ORG_ID=org-… npm start
+  ```
+  A key in the environment wins over one saved in Settings, and Settings shows that it comes from there. Change or
+  remove it there.
+</Accordion>
 
 ## Sync findings
 
@@ -102,6 +109,7 @@ Devin sessions or spend your credits.
 
 - **Only you.** Syncing, fixing and sending are in the UI, the REST API and the CLI, which need the board token. No
   MCP tool reaches Devin, so no agent can.
-- **The key is the board's.** Errors from Devin are shown without it, and runs never get `DEVIN_API_KEY`.
+- **The key is the board's.** It is never shown again or put in an error, and runs never get it, whether it is saved
+  in Settings or in `DEVIN_API_KEY`.
 - **Devin's text is a scanner's text.** Findings are cleaned like every report's, and Devin's links must be plain
   `https`.

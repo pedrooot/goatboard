@@ -307,9 +307,15 @@ export interface DevinSession {
   open: number;
   created_at: number;
 }
+/** Where an integration's key comes from, and its last four characters; never the key itself. */
+export interface CredentialState {
+  source: "env" | "saved" | "unreadable" | null;
+  hint: string | null;
+}
 export interface DevinState {
   configured: boolean;
   org_id: string | null;
+  credentials: CredentialState;
   repos: DevinRepo[];
   sync_minutes: number;
   min_severity: string;
@@ -319,6 +325,7 @@ export interface DevinState {
 export interface ProwlerState {
   configured: boolean;
   api: string;
+  credentials: CredentialState;
   providers: string[];
   workdir: string | null;
   sync_minutes: number;
@@ -366,10 +373,14 @@ export const api = {
     req<NotifySettings>("PATCH", "/api/notifications", p),
   testNotification: () => req<{ ok: boolean; error?: string; skipped?: boolean }>("POST", "/api/notifications/test"),
   devin: () => req<DevinState>("GET", "/api/devin"),
-  setDevin: (p: Partial<Omit<DevinState, "configured" | "org_id" | "sessions">>) => req<DevinState>("PATCH", "/api/devin", p),
+  setDevinCredentials: (p: { api_key: string; org_id: string }) => req<DevinState>("PUT", "/api/devin/credentials", p),
+  removeDevinCredentials: () => req<DevinState>("DELETE", "/api/devin/credentials"),
+  setProwlerCredentials: (p: { api_key: string; api_url?: string }) => req<ProwlerState>("PUT", "/api/prowler/credentials", p),
+  removeProwlerCredentials: () => req<ProwlerState>("DELETE", "/api/prowler/credentials"),
+  setDevin: (p: Partial<Omit<DevinState, "configured" | "org_id" | "sessions" | "credentials">>) => req<DevinState>("PATCH", "/api/devin", p),
   devinSync: () => req<DevinSync[]>("POST", "/api/devin/sync", {}),
   prowler: () => req<ProwlerState>("GET", "/api/prowler"),
-  setProwler: (p: Partial<Omit<ProwlerState, "configured" | "api">>) => req<ProwlerState>("PATCH", "/api/prowler", p),
+  setProwler: (p: Partial<Omit<ProwlerState, "configured" | "api" | "credentials">>) => req<ProwlerState>("PATCH", "/api/prowler", p),
   prowlerProviders: () => req<ProwlerProvider[]>("GET", "/api/prowler/providers"),
   prowlerSync: () => req<ProwlerSync>("POST", "/api/prowler/sync", {}),
   prowlerRescan: (id: number) => req<{ scan_id: string | null; resources: number }>("POST", `/api/tasks/${id}/prowler/rescan`, {}),
