@@ -349,19 +349,17 @@ describe("a key typed in Settings", () => {
   test("is tried first: one Prowler turns down is not saved", () =>
     withoutEnv(async () => {
       routes["GET /api/v1/providers"] = () => [401, { errors: [{ detail: "Invalid API key." }] }];
-      await assert.rejects(prowler.setCredentials({ api_key: TYPED, api_url: process.env.PROWLER_API_URL }), /did not take this key.*401/);
+      await assert.rejects(prowler.setCredentials({ api_key: TYPED }), /did not take this key.*401/);
       assert.equal(prowler.state().configured, false);
       assert.equal(prowler.state().credentials.source, null);
       await assert.rejects(prowler.setCredentials({ api_key: "short" }), /whole API key/);
-      await assert.rejects(prowler.setCredentials({ api_key: TYPED, api_url: "http://prowler.example.com/api/v1" }), /https/);
-      await assert.rejects(prowler.setCredentials({ api_key: TYPED, api_url: "https://u:p@prowler.example.com" }), /plain URL/);
     }));
 
   test("one Prowler takes is kept encrypted, used with its own API, and never shown", () =>
     withoutEnv(async () => {
       fake([provider(P1, "555")], { [P1]: [] });
       const api = process.env.PROWLER_API_URL!;
-      const st = await prowler.setCredentials({ api_key: TYPED, api_url: `${api}/` });
+      const st = await prowler.setCredentials({ api_key: TYPED });
       assert.equal(st.configured, true);
       assert.deepEqual(st.credentials, { source: "saved", hint: `…${TYPED.slice(-4)}` });
       assert.equal(st.api, api);
@@ -369,20 +367,46 @@ describe("a key typed in Settings", () => {
       const row = board.db.prepare("SELECT value FROM settings WHERE key = 'credential:prowler'").get() as { value: string };
       assert.ok(!row.value.includes(TYPED));
 
-      // the saved API wins over PROWLER_API_URL: the key only ever goes where it was saved for
-      process.env.PROWLER_API_URL = "https://elsewhere.example/api/v1";
-      try {
-        seen.length = 0;
-        await prowler.sync();
-        assert.ok(seen.length > 0 && seen.every((s) => s.auth === `Api-Key ${TYPED}`));
-      } finally {
-        process.env.PROWLER_API_URL = api;
-      }
+      seen.length = 0;
+      await prowler.sync();
+      assert.ok(seen.length > 0 && seen.every((s) => s.auth === `Api-Key ${TYPED}`));
 
       const gone = prowler.removeCredentials();
       assert.equal(gone.configured, false);
       assert.equal(gone.credentials.source, null);
     }));
+
+  test("a key shaped like Prowler's real ones (prefix, dot, padded token) is taken; others are not", () =>
+    withoutEnv(async () => {
+      fake([provider(P1, "777")], {});
+      // a made-up key in the shape Prowler issues: pk_<prefix>.<URL-safe base64 with = padding>
+      const real = ["pk", ["ABCD1234", `gAAAAAB${"x1Y-_z".repeat(20)}Q0=`].join(".")].join("_");
+      const st = await prowler.setCredentials({ api_key: `  ${real}  ` });
+      assert.equal(st.configured, true);
+      assert.equal(st.credentials.hint, `…${real.slice(-4)}`);
+      assert.equal(seen.at(-1)!.auth, `Api-Key ${real}`);
+      await assert.rejects(prowler.setCredentials({ api_key: "sk_ABCD1234.gAAAAABtoken" }), /starts with pk_/);
+      await assert.rejects(prowler.setCredentials({ api_key: `${real}\nX-Evil: 1` }), /starts with pk_/);
+    }));
+
+  test("the API is always Prowler Cloud's: PROWLER_API_URL is taken only for a stand-in on this machine", () => {
+    const api = process.env.PROWLER_API_URL;
+    try {
+      for (const other of [
+        "https://prowler.example.com/api/v1",
+        "http://evil.example/api/v1",
+        "http://127.0.0.1.evil.example/x",
+        "http://u:p@127.0.0.1/x",
+      ]) {
+        process.env.PROWLER_API_URL = other;
+        assert.equal(prowler.API(), "https://api.prowler.com/api/v1", other);
+      }
+      process.env.PROWLER_API_URL = "http://localhost:8080/api/v1/";
+      assert.equal(prowler.API(), "http://localhost:8080/api/v1");
+    } finally {
+      process.env.PROWLER_API_URL = api;
+    }
+  });
 
   test("a key in the environment wins, and is not changed from Settings", async () => {
     const st = prowler.state();
