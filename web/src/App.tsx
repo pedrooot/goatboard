@@ -7,6 +7,8 @@ import {
   api,
   type BoardEvent,
   type BoardNotification,
+  type DevinSession,
+  type DevinState,
   type DiffFile,
   duration,
   ENGINES,
@@ -1193,6 +1195,7 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
             </>
           )}
           <NotificationSettings guard={guard} />
+          <DevinSettings guard={guard} />
         </div>
       )}
     </div>
@@ -1254,6 +1257,161 @@ function browserNotifyState(): "on" | "off" | "denied" | "unsupported" {
   if (!("Notification" in window)) return "unsupported";
   if (Notification.permission === "denied") return "denied";
   return localStorage.getItem("notify") === "1" && Notification.permission === "granted" ? "on" : "off";
+}
+
+/** Devin Security: the repositories whose findings the board syncs, how often, and a cap on each session's credits. */
+function DevinSettings({ guard }: { guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [s, setS] = useState<DevinState | null>(null);
+  const [repo, setRepo] = useState("");
+  const [workdir, setWorkdir] = useState("");
+  const [synced, setSynced] = useState<string[]>([]);
+  useEffect(() => {
+    api.devin().then(setS, () => {});
+  }, []);
+  if (!s) return null;
+  const save = (p: Parameters<typeof api.setDevin>[0]) => guard(api.setDevin(p).then(setS));
+  return (
+    <>
+      <div className="set-section">{L.devinSection}</div>
+      {!s.configured ? (
+        <div className="set-hint">{L.devinNotSetUp}</div>
+      ) : (
+        <div className="set-webhook">
+          <span>{L.devinRepos}</span>
+          {s.repos.map((r) => (
+            <div className="set-webhook-now" key={r.repo_name}>
+              <span className="mono">
+                {r.repo_name} → {r.workdir}
+              </span>
+              <button type="button" className="link-btn" onClick={() => save({ repos: s.repos.filter((x) => x.repo_name !== r.repo_name) })}>
+                {L.devinRemove}
+              </button>
+            </div>
+          ))}
+          <form
+            className="set-webhook-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!repo.trim() || !workdir.trim()) return;
+              save({ repos: [...s.repos.filter((x) => x.repo_name !== repo.trim()), { repo_name: repo.trim(), workdir: workdir.trim() }] });
+              setRepo("");
+              setWorkdir("");
+            }}
+          >
+            <input className="mono" placeholder={L.devinRepoName} value={repo} spellCheck={false} onChange={(e) => setRepo(e.target.value)} />
+            <input className="mono" placeholder={L.devinWorkdir} value={workdir} spellCheck={false} onChange={(e) => setWorkdir(e.target.value)} />
+            <button type="submit" className="btn" disabled={!repo.trim() || !workdir.trim()}>
+              {L.devinAdd}
+            </button>
+          </form>
+          <div className="set-row">
+            <span>{L.devinSyncEvery}</span>
+            <div className="seg">
+              {[0, 60, 360, 1440].map((m) => (
+                <button
+                  type="button"
+                  key={m}
+                  aria-pressed={s.sync_minutes === m}
+                  className={s.sync_minutes === m ? "on" : ""}
+                  onClick={() => save({ sync_minutes: m })}
+                >
+                  {L.devinSyncOptions[m]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="set-row">
+            <span>{L.devinMaxAcu}</span>
+            <input
+              className="mono num"
+              type="number"
+              min={1}
+              max={1000}
+              defaultValue={s.max_acu ?? ""}
+              key={String(s.max_acu)}
+              onBlur={(e) => save({ max_acu: e.target.value ? Number(e.target.value) : null })}
+            />
+          </label>
+          <div className="set-webhook-now">
+            <button
+              type="button"
+              className="btn"
+              disabled={!s.repos.length}
+              onClick={() => guard(api.devinSync().then((rs) => setSynced(rs.map(L.devinSynced))))}
+            >
+              {L.devinSyncNow}
+            </button>
+          </div>
+          {synced.map((line) => (
+            <span className="set-hint" key={line}>
+              {line}
+            </span>
+          ))}
+          <span className="set-hint">{L.devinHint}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The Devin row of a task: its sessions, and the buttons that start one (the person's only). */
+function TaskDevin({ t, guard }: { t: TaskDetail; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [configured, setConfigured] = useState(false);
+  const [sessions, setSessions] = useState<DevinSession[]>([]);
+  // looked at again when the thread grows: the board posts there what Devin does
+  const posted = t.messages.length;
+  const load = useCallback(() => {
+    if (posted >= 0) api.devinSessions(t.id).then(setSessions, () => {});
+  }, [t.id, posted]);
+  useEffect(() => {
+    api.devin().then(
+      (s) => setConfigured(s.configured),
+      () => {},
+    );
+  }, []);
+  useEffect(load, [load]);
+  if (!configured && !sessions.length) return null;
+  const working = sessions.some((s) => s.open);
+  const fromDevin = t.finding?.tool === "Devin";
+  return (
+    <>
+      <dt>{L.devinLabel}</dt>
+      <dd className="static wrap merge-row">
+        {sessions.map((s) => (
+          <span key={s.session_id} className="devin-session">
+            {s.url ? (
+              <a href={s.url} target="_blank" rel="noreferrer">
+                {L.devinStatus(s.status, !!s.open)}
+              </a>
+            ) : (
+              L.devinStatus(s.status, !!s.open)
+            )}
+            {(JSON.parse(s.prs) as string[]).map((u) => (
+              <a key={u} className="mono" href={u} target="_blank" rel="noreferrer">
+                {u.replace(/^https:\/\/[^/]+\//, "")}
+              </a>
+            ))}
+          </span>
+        ))}
+        {configured && !working && fromDevin && t.status !== "done" && (
+          <button type="button" className="btn ghost tiny" onClick={() => window.confirm(L.devinConfirmFix) && guard(api.devinFix(t.id).then(load))}>
+            {L.devinFix}
+          </button>
+        )}
+        {configured && !working && t.status !== "done" && (
+          <button
+            type="button"
+            className="btn ghost tiny"
+            onClick={() => window.confirm(L.devinConfirmSend) && guard(api.devinSend(t.id).then(load))}
+          >
+            {L.devinSend}
+          </button>
+        )}
+      </dd>
+    </>
+  );
 }
 
 function NotificationSettings({ guard }: { guard: Guard }) {
@@ -1991,6 +2149,7 @@ function TaskDetailView({
               </dd>
             </>
           )}
+          <TaskDevin t={t} guard={guard} />
           {t.depends_on.length > 0 && (
             <>
               <dt>{L.dependsOn}</dt>

@@ -9,6 +9,7 @@ import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import { auditJsonl } from "./audit.ts";
 import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
+import * as devin from "./devin.ts";
 import { taskDiff } from "./diff.ts";
 import * as findings from "./findings.ts";
 import { approveAsPerson } from "./gate.ts";
@@ -163,6 +164,30 @@ app.delete("/api/tasks/:id/merge", (c) => {
 
 // ---------- security findings ----------
 app.post("/api/findings/import", async (c) => c.json(findings.importFindings(await c.req.json(), actor(c)), 201));
+
+// Devin Security (devin.ts): the person's only; agents never reach these (run tokens work on /mcp alone)
+app.get("/api/devin", (c) => c.json(devin.state()));
+app.patch("/api/devin", async (c) => {
+  devin.setSettings(await c.req.json());
+  return c.json(devin.state());
+});
+app.post("/api/devin/sync", async (c) => {
+  const { repo_name } = await c.req.json<{ repo_name?: string }>().catch(() => ({ repo_name: undefined }));
+  if (!repo_name) return c.json(await devin.syncAll(actor(c)));
+  const r = devin.getSettings().repos.find((x) => x.repo_name === repo_name);
+  if (!r) return c.json({ error: `${repo_name} is not in the Devin settings` }, 404);
+  return c.json([{ repo_name, result: await devin.syncRepo(r, actor(c)) }]);
+});
+app.post("/api/tasks/:id/devin/remediate", async (c) => c.json(await devin.remediate(id(c.req.param("id"))), 201));
+app.post("/api/tasks/:id/devin/handoff", async (c) => {
+  const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: undefined }));
+  return c.json(await devin.handOff(id(c.req.param("id")), typeof note === "string" ? note.slice(0, 4000) : undefined), 201);
+});
+app.get("/api/tasks/:id/devin", (c) => c.json(devin.listSessions(id(c.req.param("id")))));
+app.delete("/api/devin/sessions/:sid", (c) => {
+  devin.forget(c.req.param("sid"));
+  return c.json({ ok: true });
+});
 app.get("/api/findings/metrics", (c) => c.json(findings.findingMetrics()));
 // the audit log as JSON lines (audit.ts): a download for a SIEM or for compliance
 app.get("/api/audit", (c) => {
@@ -316,4 +341,5 @@ serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   if (ALLOWED_HOSTS.length) console.log(`Also answering to ${ALLOWED_HOSTS.join(", ")}, through your proxy or tunnel (HTTPS).`);
   runner.startRunner(port);
   notify.startNotifications(`http://localhost:${port}`);
+  devin.startDevin();
 });

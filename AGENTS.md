@@ -37,12 +37,13 @@ src/
 ├── mcp.ts         # MCP tools for agents (identity from ?agent=&role=)
 ├── runner.ts      # Schedules and launches claude -p / codex exec / gemini -p / opencode run / copilot -p / cursor-agent -p, worktrees, limits, log parsing
 ├── agents.ts      # Parses agents/*.md (frontmatter + role prompt)
-├── findings.ts    # Scanner reports (SARIF, OCSF, trufflehog, Nuclei) into tasks; verification; metrics
+├── findings.ts    # Scanner reports (SARIF, OCSF, trufflehog, Nuclei, Devin) into tasks; verification; metrics
 ├── gate.ts        # Security gate: sensitive files, two keys from two reviewers
 ├── audit.ts       # Audit log export (JSONL), redacted
 ├── notify.ts      # Notifications: what needs the person, live `notification` events, the webhook
 ├── gitlab.ts      # GitLab merge requests through glab api, for github.ts; GitLab CI files
 ├── remote.ts      # ssh:// workdirs: BOARD_SSH_HOSTS, the board's clone of each (.mirrors/)
+├── devin.ts       # Devin Security: findings sync, remediate, hand-off sessions (the person only)
 ├── diff.ts        # A task's changes for the panel: the branch's diff, with the board's own safe git
 ├── cli.ts         # `board` CLI over the REST API
 └── *.test.ts      # Tests next to the code
@@ -80,6 +81,9 @@ make test
 - `ssh://` workdirs reach only hosts in `BOARD_SSH_HOSTS`, with `ssh` in batch
   mode, and only through remote.ts (parsed and rebuilt, never passed raw). The
   board never runs commands on those hosts: it clones, fetches and pushes.
+- `DEVIN_API_KEY` is the person's: never stored, shown or passed to a run
+  (agentEnv drops it even from BOARD_AGENT_ENV), and Devin is reached only
+  from the REST API, never through an MCP tool.
 - The notification webhook URL is a credential: never return it whole, never
   put it in an event (`setSetting`'s `shown`), and send a webhook nothing but
   the kind, the task's id and `clean()`ed title, the actor and a link.

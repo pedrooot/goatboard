@@ -12,6 +12,9 @@ description: "Environment variables, settings, and the files GoatBoard creates."
 | `BOARD_ALLOWED_HOSTS` | server | empty | Comma-separated exact host names, besides `localhost`, that the server answers to: the name of a tunnel or proxy you run on the same machine, such as `tailscale serve`. No patterns. The server still listens on `127.0.0.1` only. See [Remote access](/guides/remote-access). |
 | `BOARD_SSH_HOSTS` | runner | empty | Comma-separated host names that `ssh://` working directories may point at. A task on any other host cannot start. See [Remote servers](/guides/remote-servers). |
 | `BOARD_MIRRORS_DIR` | runner | `.mirrors/` in the board's folder | Where the board keeps its clones of repositories on servers. |
+| `DEVIN_API_KEY` | server | empty | A Devin API key (`cog_…`) for [Devin Security](/guides/devin). Never passed to agents, even through `BOARD_AGENT_ENV`. |
+| `DEVIN_ORG_ID` | server | empty | Your Devin organization id (`org-…`), from Devin's **Settings → Devin API**. |
+| `DEVIN_API_URL` | server | `https://api.devin.ai` | Devin's API, for tests or a proxy. |
 | `BOARD_GITLAB_HOSTS` | server | empty | Comma-separated host names of self-hosted GitLab instances whose names do not contain `gitlab`, so their repositories get merge requests through `glab`. See [Pull requests](/guides/pull-requests#gitlab). |
 | `BOARD_AGENT_ENV` | runner | empty | Comma-separated names of extra environment variables passed to agents. Agents get only a small set by default; see [Agent files](/reference/agent-files#the-command-a-run-uses). |
 | `BOARD_TOKEN_FILE` | server, CLI | `board.token` in the board's folder | Where the board token is kept. |

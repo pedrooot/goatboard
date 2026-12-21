@@ -1,0 +1,107 @@
+---
+title: "Devin Security"
+description: "Bring Devin Security's findings into the board, ask Devin to fix them, or hand it a task."
+---
+
+[Devin Security](https://devin.ai/security) scans your repositories in Devin's cloud and can fix what it finds. The
+board works with it in four ways:
+
+| | What happens | Costs Devin credits |
+|---|---|---|
+| [**Sync findings**](#sync-findings) | Devin's findings become tasks, like any scanner's, and Devin's own verdicts verify the board's fixes. | No |
+| [**Fix with Devin**](#fix-with-devin) | Devin opens a session to fix a finding it reported, and a pull request. | Yes |
+| [**Send to Devin**](#send-to-devin) | Devin gets any task, in a session of its own on the task's repository. | Yes |
+| [**Devin's MCP server**](#devins-mcp-server) | Your own Claude Code session talks to Devin and to the board. | When you start sessions |
+
+<Note>
+  This integration is a **preview**: it follows Devin's v3 API reference, and is tested against a stand-in for it,
+  not against a Devin account. Tell us what does not match.
+</Note>
+
+## Set it up
+
+<Steps>
+  <Step title="Get an API key">
+    In Devin, under **Settings → Devin API**, create a service user key (it starts with `cog_`) with access to code
+    scans and sessions, and note your organization id from the top of that page.
+  </Step>
+  <Step title="Start the board with them">
+    ```bash
+    DEVIN_API_KEY=cog_… DEVIN_ORG_ID=org-… npm start
+    ```
+    The key stays in the board's environment: it is not stored in `board.db`, the API and the UI never show it, and
+    no agent run ever gets it, even if you name it in `BOARD_AGENT_ENV`.
+  </Step>
+  <Step title="Pick the repositories">
+    In **Settings → Devin Security**, add each repository as Devin names it (`owner/repo`), with the working
+    directory its tasks should have: usually your clone of it. Choose how often to sync (by hand, hourly, every six
+    hours or daily) and the most ACUs one session the board starts may use (10 by default).
+  </Step>
+</Steps>
+
+## Sync findings
+
+**Sync now**, a scheduled sync, or `board devin sync` reads every security finding Devin has on each repository and
+imports them like a [scanner's report](/guides/security-findings), with the tool **Devin**:
+
+| Devin says | On the board |
+|---|---|
+| `open` or `triaged` | A task in *Backlog*, or the existing one, by Devin's `finding_id` |
+| `resolved` | Not reported: if its task is *Done*, the fix is **verified** |
+| `dismissed`, or its validation found a false positive | Muted: no task, and not taken for fixed |
+
+Each task gets Devin's title, description, recommendation, severity, the files and lines it points at, a link to the
+finding in Devin, and the pull request if Devin already opened one. A CWE in Devin's text is picked up. The same
+rules as for every import apply: links must be plain `https`, text is cleaned, and the minimum severity in the
+settings leaves out the rest.
+
+You can also import a saved page of Devin's API by hand: `board import devin-findings.json` detects the format.
+
+## Fix with Devin
+
+A task that came from a Devin finding has **Fix with Devin** in its details. It asks Devin to remediate that finding
+(`POST …/code-scans/{scan}/findings/{finding}/remediate`): Devin starts a session, fixes it in its own environment and
+opens a pull request. You confirm first, as it spends credits.
+
+## Send to Devin
+
+Any task has **Send to Devin**, or `board devin send <id> [-m note]`. The board starts a Devin session with the task's
+title, description and your note as the prompt, on the task's repository (the one in the Devin settings for its
+working directory, else `owner/repo` from its `origin` on GitHub or GitLab), tagged `goatboard` and
+`goatboard-task-<id>`, and with the ACU limit from the settings.
+
+Devin works with its own copy of the repository and its own access: the board's worktree, [guard](/security),
+[security gate](/guides/security-gate) and merge rules do not apply to what it does. Its pull requests are reviewed
+and merged on GitHub or GitLab like anyone's.
+
+## Following Devin's sessions
+
+The board looks at each session it started every minute, and says in the task's thread:
+
+- each **pull request** Devin opens, mentioning `@human`, so it shows up in *Needs you*;
+- when the session **needs you**: waiting for your answer or approval, or out of credits or quota;
+- when it **ends**, with the ACUs it used, or with an error.
+
+The task's **Devin** row shows each session, linked to Devin, with its pull requests. The board never merges Devin's
+pull requests and never moves the task: you decide when it is done. A session is followed for up to a week.
+
+## Devin's MCP server
+
+Devin also has an MCP server, `https://mcp.devin.ai/mcp`. To use Devin from your own Claude Code session next to
+the board, add both:
+
+```bash
+claude mcp add --transport http devin https://mcp.devin.ai/mcp --header "Authorization: Bearer $DEVIN_API_KEY"
+```
+
+With a personal access token instead of an organization's service user key, add
+`--header "X-Org-Id: org-…"` too. This is for your session only. The board's agents get the board's MCP server and nothing else, so they cannot start
+Devin sessions or spend your credits.
+
+## Who can do what
+
+- **Only you.** Syncing, fixing and sending are in the UI, the REST API and the CLI, which need the board token. No
+  MCP tool reaches Devin, so no agent can.
+- **The key is the board's.** Errors from Devin are shown without it, and runs never get `DEVIN_API_KEY`.
+- **Devin's text is a scanner's text.** Findings are cleaned like every report's, and Devin's links must be plain
+  `https`.

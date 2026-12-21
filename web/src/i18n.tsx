@@ -144,6 +144,30 @@ const es = {
   modeNote: { symlink: "enlace simbólico", submodule: "submódulo", executable: "ejecutable" } as Record<string, string>,
   noTextChanges: "Sin cambios de contenido.",
   notifications: "Avisos",
+  devinSection: "Devin Security",
+  devinNotSetUp: "Arranca el tablero con DEVIN_API_KEY y DEVIN_ORG_ID para traer los hallazgos de Devin y pasarle tareas.",
+  devinRepos: "Repositorios",
+  devinRepoName: "propietario/repo",
+  devinWorkdir: "directorio de trabajo",
+  devinAdd: "Añadir",
+  devinRemove: "Quitar",
+  devinSyncEvery: "Sincronizar",
+  devinSyncOptions: { 0: "A mano", 60: "Cada hora", 360: "Cada 6 h", 1440: "Cada día" } as Record<number, string>,
+  devinSyncNow: "Sincronizar ahora",
+  devinSynced: (r: { repo_name: string; result?: { total: number; created: number[]; verified: number[] }; error?: string }) =>
+    r.error
+      ? `${r.repo_name}: ${r.error}`
+      : `${r.repo_name}: ${r.result!.total} hallazgos, ${r.result!.created.length} tareas nuevas, ${r.result!.verified.length} arreglos verificados`,
+  devinMaxAcu: "Máx. ACUs por sesión",
+  devinHint:
+    "Los hallazgos de Devin entran como los de cualquier escáner. Arreglar o enviar a Devin gasta créditos de tu cuenta de Devin; ningún agente del tablero puede hacerlo.",
+  devinLabel: "Devin",
+  devinFix: "Arreglar con Devin",
+  devinSend: "Enviar a Devin",
+  devinConfirmFix: "Devin abrirá una sesión para arreglar este hallazgo y abrirá una pull request. Gasta créditos de tu cuenta de Devin. ¿Seguir?",
+  devinConfirmSend:
+    "Devin abrirá una sesión con el título y la descripción de esta tarea, en su repositorio. Gasta créditos de tu cuenta de Devin. ¿Seguir?",
+  devinStatus: (s: string | null, open: boolean) => (open ? (s ? `Devin: ${s}` : "Devin: empezando") : `Devin: terminó${s ? ` (${s})` : ""}`),
   browserNotify: "En este navegador",
   browserNotifyHint: (state: "on" | "off" | "denied" | "unsupported") =>
     ({
@@ -582,6 +606,29 @@ const en: Dict = {
   modeNote: { symlink: "symlink", submodule: "submodule", executable: "executable" },
   noTextChanges: "No content changes.",
   notifications: "Notifications",
+  devinSection: "Devin Security",
+  devinNotSetUp: "Start the board with DEVIN_API_KEY and DEVIN_ORG_ID to bring in Devin's findings and hand it tasks.",
+  devinRepos: "Repositories",
+  devinRepoName: "owner/repo",
+  devinWorkdir: "working directory",
+  devinAdd: "Add",
+  devinRemove: "Remove",
+  devinSyncEvery: "Sync",
+  devinSyncOptions: { 0: "By hand", 60: "Hourly", 360: "Every 6 h", 1440: "Daily" },
+  devinSyncNow: "Sync now",
+  devinSynced: (r) =>
+    r.error
+      ? `${r.repo_name}: ${r.error}`
+      : `${r.repo_name}: ${r.result!.total} findings, ${r.result!.created.length} new tasks, ${r.result!.verified.length} fixes verified`,
+  devinMaxAcu: "Max ACUs per session",
+  devinHint:
+    "Devin's findings come in like any scanner's. Fixing or handing a task to Devin spends your Devin credits; no agent of the board can do it.",
+  devinLabel: "Devin",
+  devinFix: "Fix with Devin",
+  devinSend: "Send to Devin",
+  devinConfirmFix: "Devin will start a session to fix this finding and open a pull request. It spends your Devin credits. Go ahead?",
+  devinConfirmSend: "Devin will start a session with this task's title and description, on its repository. It spends your Devin credits. Go ahead?",
+  devinStatus: (s, open) => (open ? (s ? `Devin: ${s}` : "Devin: starting") : `Devin: ended${s ? ` (${s})` : ""}`),
   browserNotify: "In this browser",
   browserNotifyHint: (state: "on" | "off" | "denied" | "unsupported") =>
     ({

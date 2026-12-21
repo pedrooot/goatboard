@@ -80,6 +80,9 @@ const HELP = `board — agent task board CLI
   board metrics                           open findings by severity, time to fix, overdue ones
   board audit [--since date] [--until date] [--no-tools] > audit.jsonl
                                           the audit log as JSON lines: every board event and agent tool call
+  board devin sync [owner/repo]           import Devin Security's findings for the repositories set in Settings
+  board devin fix <id>                    ask Devin to fix the finding it reported in task <id> (uses Devin credits)
+  board devin send <id> [-m note]         hand task <id> to a new Devin session (uses Devin credits)
 
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
 
@@ -279,6 +282,24 @@ switch (cmd) {
     );
     if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
     process.stdout.write(await res.text());
+    break;
+  }
+  case "devin": {
+    const [sub, arg] = args;
+    if (sub === "sync") {
+      for (const r of await api("POST", "/api/devin/sync", arg ? { repo_name: arg } : {}))
+        console.log(
+          r.error
+            ? `${r.repo_name}: ${r.error}`
+            : `${r.repo_name}: ${r.result.total} findings, ${r.result.created.length} new tasks, ${r.result.verified.length} fixes verified`,
+        );
+    } else if (sub === "fix") {
+      const r = await api("POST", `/api/tasks/${arg}/devin/remediate`, {});
+      console.log(`Devin is fixing #${arg} (session ${r.session_id})`);
+    } else if (sub === "send") {
+      const r = await api("POST", `/api/tasks/${arg}/devin/handoff`, o.message ? { note: o.message } : {});
+      console.log(`#${arg} handed to Devin: ${r.url ?? r.session_id}`);
+    } else die("board devin sync [owner/repo] | fix <id> | send <id> [-m note]");
     break;
   }
   case "url": {

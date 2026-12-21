@@ -70,6 +70,8 @@ export interface Finding {
   verified_at: number | null;
   gone_at: number | null;
   scope: string | null;
+  /** the scanner's own ids, as JSON (Devin's finding and scan) */
+  ref: string | null;
 }
 
 export interface Run {
@@ -233,7 +235,7 @@ for (const c of ["engine TEXT", "tokens_in INTEGER", "tokens_out INTEGER"])
 const fcols = (db.prepare("PRAGMA table_info(findings)").all() as { name: string }[]).map((c) => c.name);
 // where it was found, when its task was done, when a later scan no longer reported it (verified), when it went missing,
 // and what part of a tool's view it belongs to, such as a cloud account (see Parsed.scope in findings.ts)
-for (const c of ["workdir TEXT", "closed_at INTEGER", "verified_at INTEGER", "gone_at INTEGER", "scope TEXT"])
+for (const c of ["workdir TEXT", "closed_at INTEGER", "verified_at INTEGER", "gone_at INTEGER", "scope TEXT", "ref TEXT"])
   if (!fcols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE findings ADD COLUMN ${c}`);
 
 function checkType(type: unknown) {
