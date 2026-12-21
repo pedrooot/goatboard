@@ -136,8 +136,12 @@ describe("Prowler Cloud's findings as a report", () => {
     assert.equal(p.severity, "high");
     assert.deepEqual(p.locations, ["aws · 123456789012 · eu-west-1 · arn:aws:s3:::res1"]);
     assert.match(p.detail, /should not be public\. Bucket res1 is public\. Anyone can read/);
-    assert.equal(p.fix, "Block public access.");
-    assert.equal(p.link, "https://hub.prowler.com/check/s3");
+    // Prowler's recommendation stays with the fix; the link opens the finding in Prowler Cloud
+    assert.equal(p.fix, "Block public access. https://hub.prowler.com/check/s3");
+    assert.equal(
+      p.link,
+      "https://cloud.prowler.com/findings?filter%5Buid%5D=prowler-aws-s3_bucket_public-123456789012-eu-west-1-res1&expandedCheckId=s3_bucket_public",
+    );
     // the same key and scope as Prowler's OCSF output, so a file import and a sync are one task
     assert.equal(p.key, "prowler-aws-s3_bucket_public-123456789012-eu-west-1-res1");
     assert.equal(p.scope, "aws|123456789012");
@@ -304,7 +308,7 @@ describe("acting on a finding in Prowler", () => {
 });
 
 describe("triage", () => {
-  test("with triage on, an agent working on the finding marks it remediating in Prowler; off, nothing is sent", async () => {
+  test("triage is on by default: an agent working on the finding marks it remediating in Prowler; off, nothing is sent", async () => {
     fake([provider(P1, "111")], { [P1]: [finding(8, "s3_bucket_public", "111")] });
     const id = (await prowler.sync()).created[0];
     const uid = "prowler-aws-s3_bucket_public-111-eu-west-1-res8";
@@ -313,10 +317,12 @@ describe("triage", () => {
     routes[`PATCH ${path}`] = () => [200, { data: { type: "finding-triages", id: uuid(77), attributes: { status: "remediating" } } }];
     prowler.startProwler();
     try {
+      assert.equal(prowler.getSettings().triage, true, "on by default");
+      prowler.setSettings({ triage: false });
       seen.length = 0;
       board.updateTask(id, { status: "in_progress" }, "human");
       await new Promise((ok) => setTimeout(ok, 100));
-      assert.equal(seen.length, 0, "triage is off by default");
+      assert.equal(seen.length, 0, "nothing is sent with triage off");
 
       prowler.setSettings({ triage: true });
       board.updateTask(id, { status: "todo" }, "human");

@@ -66,6 +66,8 @@ export interface Finding {
   location: string;
   dismissed_reason: string | null;
   dismissed_by: string | null;
+  /** the finding's ids at its source, as JSON (Devin, Prowler Cloud) */
+  ref?: string | null;
   first_seen: number;
   last_seen: number;
   seen_count: number;

@@ -1,10 +1,34 @@
 ---
 title: "Prowler Cloud"
-description: "Sync Prowler Cloud's findings into the board, re-scan a fix, and mute what you accept."
+description: "The board works with Prowler Cloud: its failed findings become work for agents, and the progress goes back to Prowler."
 ---
 
-[Prowler Cloud](https://cloud.prowler.com) scans your cloud accounts, clusters and SaaS on a schedule. The board talks
-to its [API](https://api.prowler.com/api/v1/docs) so you don't have to download and import reports:
+The board **works with [Prowler Cloud](https://cloud.prowler.com)**, it does not replace any of it. Prowler Cloud
+scans your cloud accounts, clusters and SaaS, and stays the place for your security posture. The board adds one
+thing: it turns what Prowler finds failing into tasks that agents fix, and reports their progress back to Prowler.
+It talks to Prowler's [API](https://api.prowler.com/api/v1/docs), so you don't have to download and import reports.
+
+| | What happens |
+|---|---|
+| [**Sync**](#sync-findings) | What fails in each provider's latest scan becomes a task, linked to the finding in Prowler Cloud. What Prowler stops reporting verifies the board's fix. |
+| [**Re-scan**](#re-scan-a-fix) | Prowler re-runs a finding's checks on its resources only, to check a fix without a full scan. |
+| [**Mute**](#mute-in-prowler) | Dismissing a finding can also mute it in Prowler, with the same reason. |
+| [**Triage**](#triage) | On by default: Prowler shows a finding as *remediating* while an agent works on it. |
+
+## What stays in Prowler Cloud
+
+The board leans on Prowler Cloud for everything but the fixing:
+
+- **Scanning:** the providers, the checks and the schedules. The board only asks for a partial re-scan of a
+  finding it is fixing.
+- **Your posture and compliance:** the overview, the compliance frameworks, the reports and their downloads. The
+  board makes no compliance reports or posture dashboards from Prowler's data.
+- **The state of each finding:** Prowler decides when a finding is resolved, and its mute rules and triage are where
+  a finding is muted or followed. The board writes to them and does not keep a second version.
+- **Alerts and other integrations,** such as Slack, Jira or Security Hub.
+
+Each task links to its finding in Prowler Cloud: **Open in Prowler Cloud** in the task's details, and the link at
+the end of its description.
 
 | | What happens |
 |---|---|
@@ -71,7 +95,8 @@ a [scanner's report](/guides/security-findings) with the tool **Prowler**:
 Each task gets:
 
 - the check's title, description and risk, plus Prowler's own line about the resource (`status_extended`);
-- the recommended fix and its link;
+- the recommended fix, with Prowler's link for it;
+- a link to the finding in Prowler Cloud;
 - the severity;
 - one place per resource: provider, account, region and resource.
 
@@ -102,7 +127,8 @@ To dismiss it on the board only, untick the box. Prowler will go on reporting it
 
 ## Triage
 
-Turn on **Triage in Prowler** to keep Prowler's triage in step with the board, for findings synced from it:
+**Triage in Prowler** is on by default, so Prowler Cloud's view of a finding stays the complete one. For findings
+synced from it:
 
 | The task moves to | Prowler's triage status |
 |---|---|
@@ -110,7 +136,8 @@ Turn on **Triage in Prowler** to keep Prowler's triage in step with the board, f
 | *Backlog* or *To do* | `open` |
 
 Each change carries a note naming the task. The board never marks a finding resolved: Prowler does that itself when
-a scan no longer finds it.
+a scan no longer finds it. Turn it off in **Settings → Integrations → Prowler Cloud** if your team triages in Prowler
+by hand.
 
 ## What the board needs from the API
 

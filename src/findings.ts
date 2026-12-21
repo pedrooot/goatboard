@@ -300,6 +300,10 @@ function fromOcsf(items: any[]): Parsed[] {
   return out;
 }
 
+/** Where a finding is in Prowler Cloud: its findings page, narrowed to that one finding and opened on its check. */
+export const prowlerCloudLink = (uid: string, check: string) =>
+  `https://cloud.prowler.com/findings?${new URLSearchParams({ "filter[uid]": uid, expandedCheckId: check })}`;
+
 const PROWLER_SEVERITY: Record<string, Severity> = { critical: "critical", high: "high", medium: "medium", low: "low", informational: "info" };
 /** A key of Prowler's check metadata, as the API stores it (lower case) or as the CLI writes it (PascalCase). */
 const meta = (m: any, ...keys: string[]) => {
@@ -343,8 +347,9 @@ function fromProwler(items: any[]): Parsed[] {
       cwe: null,
       locations,
       detail: clean([meta(m, "Description"), a.status_extended, meta(m, "Risk")].filter(Boolean).join(" "), 1000),
-      fix: clean(meta(rec, "Text"), 800),
-      link: [meta(rec, "Url"), meta(m, "RelatedUrl")].map(safeLink).find(Boolean) ?? null,
+      // Prowler's own recommendation stays with the fix; the task's link goes to the finding in Prowler Cloud
+      fix: clean([meta(rec, "Text"), [meta(rec, "Url"), meta(m, "RelatedUrl")].map(safeLink).find(Boolean)].filter(Boolean).join(" "), 800),
+      link: prowlerCloudLink(uid, check),
       key: uid,
       scope: account ? `${ptype}|${account}` : null,
       muted: a.muted === true,
