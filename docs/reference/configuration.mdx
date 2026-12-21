@@ -15,8 +15,6 @@ description: "Environment variables, settings, and the files GoatBoard creates."
 | `DEVIN_API_KEY` | server | empty | A Devin API key (`cog_…`) for [Devin Security](/guides/devin), instead of pasting it in **Settings → Integrations**. When set, it wins over a saved key. Never passed to agents, even through `BOARD_AGENT_ENV`. |
 | `DEVIN_ORG_ID` | server | empty | Your Devin organization id (`org-…`), from Devin's **Settings → Devin API**. Goes with `DEVIN_API_KEY`. |
 | `DEVIN_API_URL` | server | `https://api.devin.ai` | Devin's API, for tests or a proxy. |
-| `PROWLER_API_KEY` | server | empty | A Prowler Cloud API key for [Prowler Cloud](/guides/prowler-cloud), instead of pasting it in **Settings → Integrations**. When set, it wins over a saved key. Never passed to agents, even through `BOARD_AGENT_ENV`. |
-| `PROWLER_API_URL` | server | empty | For tests only: a stand-in for Prowler Cloud's API on this machine (`http://127.0.0.1:…` or `http://localhost:…`). Any other value is ignored, and the board talks to `https://api.prowler.com/api/v1`. |
 | `BOARD_GITLAB_HOSTS` | server | empty | Comma-separated host names of self-hosted GitLab instances whose names do not contain `gitlab`, so their repositories get merge requests through `glab`. See [Pull requests](/guides/pull-requests#gitlab). |
 | `BOARD_AGENT_ENV` | runner | empty | Comma-separated names of extra environment variables passed to agents. Agents get only a small set by default; see [Agent files](/reference/agent-files#the-command-a-run-uses). |
 | `BOARD_TOKEN_FILE` | server, CLI | `board.token` in the board's folder | Where the board token is kept. |

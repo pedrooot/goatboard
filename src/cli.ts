@@ -83,10 +83,6 @@ const HELP = `board — agent task board CLI
   board devin sync [owner/repo]           import Devin Security's findings for the repositories set in Settings
   board devin fix <id>                    ask Devin to fix the finding it reported in task <id> (uses Devin credits)
   board devin send <id> [-m note]         hand task <id> to a new Devin session (uses Devin credits)
-  board prowler providers                 list Prowler Cloud's providers
-  board prowler sync                      import the latest failed findings of the providers set in Settings
-  board prowler rescan <id>               ask Prowler to re-scan the resources of the finding in task <id>
-  board prowler mute <id> -m reason       mute the finding in Prowler and dismiss it here
 
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
 
@@ -304,23 +300,6 @@ switch (cmd) {
       const r = await api("POST", `/api/tasks/${arg}/devin/handoff`, o.message ? { note: o.message } : {});
       console.log(`#${arg} handed to Devin: ${r.url ?? r.session_id}`);
     } else die("board devin sync [owner/repo] | fix <id> | send <id> [-m note]");
-    break;
-  }
-  case "prowler": {
-    const [sub, arg] = args;
-    if (sub === "providers") {
-      for (const p of await api("GET", "/api/prowler/providers"))
-        console.log(`${p.id}  ${p.type.padEnd(12)} ${p.uid}${p.alias ? `  (${p.alias})` : ""}${p.connected === false ? "  not connected" : ""}`);
-    } else if (sub === "sync") {
-      const r = await api("POST", "/api/prowler/sync", {});
-      console.log(`${r.providers} providers: ${r.total} findings, ${r.created.length} new tasks, ${r.verified.length} fixes verified`);
-    } else if (sub === "rescan" && arg) {
-      const r = await api("POST", `/api/tasks/${arg}/prowler/rescan`, {});
-      console.log(`Prowler is re-scanning ${r.resources} resource(s) of #${arg}${r.scan_id ? ` (scan ${r.scan_id})` : ""}`);
-    } else if (sub === "mute" && arg && o.message) {
-      await api("POST", `/api/tasks/${arg}/prowler/mute`, { reason: o.message });
-      console.log(`#${arg} muted in Prowler and dismissed`);
-    } else die("board prowler providers | sync | rescan <id> | mute <id> -m reason");
     break;
   }
   case "url": {

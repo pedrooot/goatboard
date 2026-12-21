@@ -53,7 +53,6 @@
           "guides/security-findings",
           "guides/security-gate",
           "guides/devin",
-          "guides/prowler-cloud",
           "guides/audit-and-metrics",
           "guides/cli",
           "guides/codex",
