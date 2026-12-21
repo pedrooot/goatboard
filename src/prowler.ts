@@ -115,10 +115,10 @@ export interface ProwlerSettings {
   sync_minutes: number;
   /** findings below this severity are left out */
   min_severity: Severity;
-  /** show the board's progress on a finding in Prowler's triage */
+  /** show the board's progress on a finding in Prowler's triage (on by default: Prowler stays the full picture) */
   triage: boolean;
 }
-const DEFAULTS: ProwlerSettings = { providers: [], workdir: null, sync_minutes: 0, min_severity: "low", triage: false };
+const DEFAULTS: ProwlerSettings = { providers: [], workdir: null, sync_minutes: 0, min_severity: "low", triage: true };
 
 export const getSettings = (): ProwlerSettings => ({ ...DEFAULTS, ...board.getSetting<Partial<ProwlerSettings>>("prowler", {}) });
 

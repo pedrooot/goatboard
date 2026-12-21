@@ -3821,6 +3821,17 @@ function NewTask({
 
 // ---------------------------------------------------------------- security findings
 
+/** Where a synced Prowler finding is in Prowler Cloud (as findings.ts's prowlerCloudLink), or null. */
+function prowlerCloudLink(f: Finding): string | null {
+  try {
+    const uid = JSON.parse(f.ref ?? "")?.finding_uid;
+    if (typeof uid !== "string" || !uid) return null;
+    return `https://cloud.prowler.com/findings?${new URLSearchParams({ "filter[uid]": uid, expandedCheckId: f.rule })}`;
+  } catch {
+    return null;
+  }
+}
+
 /** The finding a task tracks: what the scanner said, where, how often, and dismissing it. */
 function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
   const { t: L } = usePrefs();
@@ -3834,12 +3845,18 @@ function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
   }, [f.tool]);
   const places = f.location.split("\n");
   const cwe = f.cwe?.match(/^CWE-(\d+)$/)?.[1];
+  const inProwler = f.tool === "Prowler" ? prowlerCloudLink(f) : null;
   return (
     <>
       <dt>{L.findingLabel}</dt>
       <dd className="static wrap finding-row">
         <span className={`pill sev ${f.severity}`}>{L.severity[f.severity]}</span>
         <span>{f.tool}</span>
+        {inProwler && (
+          <a href={inProwler} target="_blank" rel="noreferrer">
+            {L.openInProwler}
+          </a>
+        )}
         <code className="ellipsis" title={f.rule}>
           {f.rule}
         </code>
