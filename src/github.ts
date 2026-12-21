@@ -322,7 +322,7 @@ const short = (sha: string | null) => (sha ?? "").slice(0, 7);
  * pending and, for an agent, claimed by it for review and not worked on by it. Run before anything is recorded.
  */
 export function checkMergeRequest(taskId: number, agent: string, opts: { trusted: boolean }) {
-  if (!merging()) throw new board.BoardError('merging is off: the person can turn it on in Settings → GitHub · GitLab ("ask" or "auto")', 403);
+  if (!merging()) throw new board.BoardError('merging is off: the person can turn it on in Settings → Pull requests ("ask" or "auto")', 403);
   const t = board.getTask(taskId);
   if (t.parent_id)
     throw new board.BoardError(

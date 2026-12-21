@@ -18,7 +18,7 @@ left it across restarts.
 #### At once (concurrency) <span className="text-sm font-normal opacity-60">· 1 to 32 · default 2</span>
 
 How many runs may be active at the same time, across all agents. Each agent runs one thing at a time regardless.
-Set it in **Settings**.
+Set it in **Settings → Agents → At once**.
 
 How many your setup takes depends on it, not on the board. Each run is a whole `claude`, `codex`, `gemini` or
 `opencode`, `copilot` or `cursor-agent` process in its own worktree, often with tests, builds or dev servers of its own, and all of them share your
@@ -30,7 +30,7 @@ Codex and Gemini CLI runs report no cost, so the daily budget does not stop them
 
 Today's spend is the sum of the cost of every run started since local midnight. Once it reaches the budget, no new
 run starts until the next day or until you raise the budget; runs already going are not stopped. The activity feed
-records when the budget is reached. Set it in **Settings**.
+records when the budget is reached. Set it in **Settings → Agents → Daily budget**.
 
 #### Daily token limits <span className="text-sm font-normal opacity-60">· per engine · default none</span>
 

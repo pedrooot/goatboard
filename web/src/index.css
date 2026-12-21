@@ -834,22 +834,6 @@ code {
 .settings-btn {
   width: 100%;
 }
-.settings-pop {
-  /* fixed, so the sidebar's scroll container doesn't clip it; sits just above the Settings button */
-  position: fixed;
-  left: 10px;
-  bottom: 50px;
-  z-index: 30;
-  width: 330px;
-  /* tall enough for every section on a small screen: it scrolls */
-  max-height: calc(100vh - 70px);
-  overflow-y: auto;
-  padding: 6px 14px 14px;
-  border-radius: 12px;
-  background: var(--raised);
-  box-shadow: var(--shadow-pop);
-  animation: pop-up 0.14s ease-out;
-}
 @keyframes pop-up {
   from {
     opacity: 0;
@@ -2785,4 +2769,201 @@ code {
 .btn,
 .chip {
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ settings window */
+.overlay:has(.settings-modal) {
+  align-items: center;
+  padding-top: 24px;
+}
+.modal.settings-modal {
+  max-width: 780px;
+  height: min(600px, calc(100vh - 48px));
+  padding: 0;
+  gap: 0;
+  flex-direction: row;
+  overflow: hidden;
+}
+.settings-nav {
+  flex: none;
+  width: 190px;
+  padding: 16px 10px;
+  background: var(--sunken);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-nav-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 10px 8px;
+}
+.settings-tab {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-tab:hover {
+  background: color-mix(in oklab, var(--text) 5%, transparent);
+}
+.settings-tab.on {
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.settings-tab .nav-icon {
+  display: inline-flex;
+  color: var(--muted);
+}
+.settings-tab.on .nav-icon {
+  color: var(--accent);
+}
+.settings-panel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+.settings-head p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.settings-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.set-card {
+  padding: 4px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.set-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  padding: 12px 0 2px;
+}
+.set-card > .set-row + .set-row {
+  border-top: 1px solid var(--line);
+}
+.set-card .set-row {
+  min-height: 46px;
+}
+.set-row > span:first-child small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 1px;
+  max-width: 340px;
+}
+.settings-body .token-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.set-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.set-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.set-choice b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.set-choice span {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.set-choice:hover {
+  border-color: color-mix(in oklab, var(--accent) 35%, var(--line-2));
+}
+.set-choice.on {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 7%, transparent);
+}
+@media (max-width: 640px) {
+  .modal.settings-modal {
+    flex-direction: column;
+    height: calc(100vh - 32px);
+  }
+  .settings-nav {
+    width: auto;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px;
+  }
+  .settings-nav-title {
+    display: none;
+  }
+  .settings-tab {
+    flex: none;
+  }
+  .set-choices {
+    grid-template-columns: 1fr;
+  }
+}
+.set-row .seg button {
+  white-space: nowrap;
+}
+.set-row input.num {
+  width: 72px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  outline: 0;
+  font-variant-numeric: tabular-nums;
+}
+.set-row input.num:focus {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--line-2));
 }
