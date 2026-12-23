@@ -24,7 +24,7 @@ How many your setup takes depends on it, not on the board. Each run is a whole `
 `opencode`, `copilot` or `cursor-agent` process in its own worktree, often with tests, builds or dev servers of its own, and all of them share your
 account's rate limits: too many at once and runs start failing on the provider's limits instead of finishing sooner.
 Codex and Gemini CLI runs report no cost, so the daily budget does not stop them: for agents on those engines, set a
-[daily token limit](#daily-token-limits) too. Raise it a little at a time.
+[daily token limit](#daily-token-limits-·-per-engine-·-default-none) too. Raise it a little at a time.
 
 #### Daily budget <span className="text-sm font-normal opacity-60">· USD · default $10</span>
 
@@ -79,7 +79,7 @@ Each agent has a timeout (`timeout_min`), an optional spend limit per run (`max_
 
 The cost of each run is the `total_cost_usd` that the `claude` CLI reports at the end of the run. A run that did not
 report a cost counts as zero. Codex reports tokens, not cost, so [Codex](/guides/codex), [Gemini CLI](/guides/gemini) and [Cursor CLI](/guides/cursor) runs always count as zero and
-have no spend limit per run: use a [daily token limit](#daily-token-limits) for them. [OpenCode](/guides/opencode) reports the cost of each model call: the board adds them up,
+have no spend limit per run: use a [daily token limit](#daily-token-limits-·-per-engine-·-default-none) for them. [OpenCode](/guides/opencode) reports the cost of each model call: the board adds them up,
 and stops the run once the total is over `max_budget_usd`.
 
 ## Following a run
