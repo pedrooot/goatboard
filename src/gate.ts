@@ -75,7 +75,7 @@ export interface GateSettings {
   sensitive_paths: string[];
 }
 
-/** Read straight from the runner's settings (runner.ts owns and validates them). */
+/** Read straight from the runner's settings (runner/settings.ts owns and validates them). */
 export function gateSettings(): GateSettings {
   const s = board.getSetting<Partial<GateSettings>>("runner", {});
   return { security_gate: s.security_gate === true, sensitive_paths: s.sensitive_paths ?? DEFAULT_SENSITIVE_PATHS };

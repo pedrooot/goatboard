@@ -35,7 +35,9 @@ src/
 ├── hosts.ts       # which Host names the server answers to (localhost + BOARD_ALLOWED_HOSTS)
 ├── server.ts      # REST API, SSE stream, /mcp, serves web/dist; binds 127.0.0.1 only
 ├── mcp.ts         # MCP tools for agents (identity from ?agent=&role=)
-├── runner.ts      # Schedules and launches claude -p / codex exec / gemini -p / opencode run / copilot -p / cursor-agent -p, worktrees, limits, log parsing
+├── runner.ts      # Schedules runs and launches them: claims, limits, a run's life from start to cleanup
+├── runner/        # What the runs share: settings, worktrees, prompts, environment, log parsing
+│   └── engines/   # One module per engine (claude, codex, gemini, opencode, copilot, cursor): its command, home, permissions, output
 ├── agents.ts      # Parses agents/*.md (frontmatter + role prompt)
 ├── findings.ts    # Scanner reports (SARIF, OCSF, trufflehog, Nuclei, Devin) into tasks; verification; metrics
 ├── gate.ts        # Security gate: sensitive files, two keys from two reviewers

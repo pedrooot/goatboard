@@ -5,7 +5,7 @@ import * as board from "./db.ts";
  * Credentials for outside services (Devin) entered in the UI instead of the board's environment.
  *
  * They are kept in board.db encrypted with AES-256-GCM, under a key derived from the board token (HKDF). The token is
- * already the one secret the board keeps from its agents (every engine is denied its file, see runner.ts), so a run
+ * already the one secret the board keeps from its agents (every engine is denied its file, see runner/engines/), so a run
  * that reads board.db finds only ciphertext, and a copy of the database alone is no use. Whoever has the token can
  * already act as the person, so it adds no new way in. If the token changes, saved credentials can no longer be read,
  * and the UI asks for them again.

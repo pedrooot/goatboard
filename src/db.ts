@@ -228,7 +228,7 @@ for (const c of ["merge_state TEXT", "merge_by TEXT", "merge_sha TEXT", "merge_a
 // gate_sha: the commit the keys were given for; review_sha: the commit a reviewer claimed for review
 for (const c of ["sensitive TEXT", "approved_by TEXT", "sec_approved_by TEXT", "gate_sha TEXT", "review_sha TEXT"])
   if (!cols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE tasks ADD COLUMN ${c}`);
-// what each run used, for the daily token limits (runner.ts)
+// what each run used, for the daily token limits (runner/settings.ts)
 const rcols = (db.prepare("PRAGMA table_info(runs)").all() as { name: string }[]).map((c) => c.name);
 for (const c of ["engine TEXT", "tokens_in INTEGER", "tokens_out INTEGER"])
   if (!rcols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE runs ADD COLUMN ${c}`);

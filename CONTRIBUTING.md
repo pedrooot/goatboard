@@ -54,6 +54,14 @@ make dev        # API on :7777 + UI with hot reload on :5173
   money, put a fake `claude` script first on your `PATH` that prints
   stream-json lines (or a fake `codex`, `gemini` or `opencode` that prints that
   CLI's JSON events).
+- **A new engine**: one module in `src/runner/engines/` that exports an
+  `EngineDef` (`types.ts`): the environment variables it needs, how to prepare
+  a run (command, a home of its own, permissions that match the agent's
+  allowed tools and keep the board token, the run logs and the engines'
+  settings out of reach), how to read its output, and what it reports in
+  tokens and cost. Register it in `engines/index.ts` and add its name to
+  `ENGINES` in `agents.ts`. The other engines' modules are the examples to
+  follow.
 
 ### 3. Check
 
