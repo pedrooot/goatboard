@@ -11,7 +11,13 @@ parent and all its subtasks, and their reviews, work in the same place.
     The first run for a top-level task `#N` creates a git worktree for it:
 
     - **Folder**: `.worktrees/<repository folder name>-task-N`, inside GoatBoard's own folder.
-    - **Branch**: `board/task-N`, created from the repository's current `HEAD`, or reused if it already exists.
+    - **Branch**: `board/task-N`, or reused if it already exists. With an `origin`, the board fetches it and creates
+      the branch from origin's default branch (`origin/HEAD`, else `origin/main` or `origin/master`), not from your
+      local checkout. If the fetch fails, it uses origin's last known state. Without an `origin`, the branch starts
+      from the repository's current `HEAD`.
+
+    Before a run, the board fast-forwards a task's branch to origin's default branch while the branch has no commits
+    or uncommitted changes of its own, unless a run is working in it.
 
     Later runs for that task and its subtasks reuse the same worktree. The dev commits there; the reviewer reads the
     diff there. Your own checkout of the repository is never touched.

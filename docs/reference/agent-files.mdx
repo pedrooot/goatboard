@@ -66,13 +66,13 @@ value before writing the file, and the runner checks files edited by hand the sa
 | `name` | 2–32 characters, `a-z`, `0-9` and `-`, starting with a letter. Not `human`, `system`, `anonymous`, `me` or `you`. Unique. |
 | `role` | 1–32 characters, `a-z`, `0-9` and `-`, starting with a letter. |
 | `description` | One line, up to 200 characters. |
-| `model` | Letters, digits, `.`, `-`, `[` and `]`, up to 64 characters. |
-| `engine` | `claude`, `codex` or `gemini`. |
+| `model` | 2–128 characters: letters, digits, `.`, `-`, `[`, `]`, `/`, `:` and `@`, starting with a letter or digit. On OpenCode, `provider/model`, such as `anthropic/claude-sonnet-4-5`. |
+| `engine` | `claude`, `codex`, `gemini`, `opencode`, `copilot` or `cursor`. |
 | `sandbox` | `read-only` or `workspace-write`; only kept for Codex agents. `danger-full-access` is refused. |
 | `permission_mode` | `default`, `acceptEdits` or `plan`. |
 | `allowed_tools` | A tool name, optionally followed by a rule in parentheses (`Read`, `Bash(npm test*)`), up to 120 characters each, with no commas or newlines. Nothing that starts with `-`. Duplicates are removed. |
 | `timeout_min` | Whole number from 1 to 240. |
-| `max_budget_usd` | More than 0, up to 100, or empty. Dropped for Codex and Gemini CLI agents. |
+| `max_budget_usd` | More than 0, up to 100, or empty. Dropped for Codex, Gemini CLI, Copilot CLI and Cursor CLI agents. |
 | `max_attempts` | Whole number from 1 to 10. |
 | prompt | Up to 20,000 characters. |
 
