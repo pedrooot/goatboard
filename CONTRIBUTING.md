@@ -100,6 +100,29 @@ gh pr create
 The template (`.github/pull_request_template.md`) pre-fills the description and
 checklist.
 
+## Releases
+
+Releases are made by [release-please](https://github.com/googleapis/release-please)
+(`.github/workflows/release.yml`, `release-please-config.json`):
+
+1. Every push to `main` opens or updates a pull request titled
+   `chore(release): <version>`. It bumps the version in both packages and adds
+   the changelog entry, worked out from the commit messages since the last
+   release.
+2. Before 1.0.0, a `feat` commit bumps the minor version (0.1.0 → 0.2.0) and
+   a `fix` commit the patch version (0.1.0 → 0.1.1). A breaking change
+   (`feat(api)!:` or a `BREAKING CHANGE:` footer) also bumps only the minor
+   version.
+3. Merging that pull request tags `vX.Y.Z` and publishes the GitHub release.
+
+The changelog shows `feat`, `fix`, `perf` and `deps` commits, so their subjects
+should read well to users.
+
+The workflow needs a `RELEASE_PLEASE_TOKEN` secret: a fine-grained token for
+this repository with *Contents* and *Pull requests* set to read and write.
+Without it, it falls back to the workflow's own token. A pull request opened
+that way runs no checks, and `main` requires them.
+
 ## Continuous integration
 
 CI (`.github/workflows/ci.yml`) runs only what the diff needs. On a pull

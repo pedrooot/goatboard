@@ -1,0 +1,38 @@
+name: Release
+
+# release-please (release-please-config.json): every push to main updates a release pull request with the next version
+# and its changelog, worked out from the commit messages; merging that pull request tags the version and publishes the
+# GitHub release. It needs RELEASE_PLEASE_TOKEN (see CONTRIBUTING.md): a pull request opened with the workflow's own
+# token runs no checks, and main requires them.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Publish a merged release, then update the release pull request
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          npx --yes release-please@17.13.1 github-release --token="$RELEASE_TOKEN" --repo-url="$REPO"
+          npx --yes release-please@17.13.1 release-pr --token="$RELEASE_TOKEN" --repo-url="$REPO"

@@ -1,9 +1,11 @@
 # Changelog
 
-All notable changes to GoatBoard are listed here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+All notable changes to GoatBoard are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the API, the MCP tools or agent files.
+
+From 0.2.0 on, release-please writes each entry from the commit messages
+(see CONTRIBUTING.md, "Releases").
 
 ## [0.1.0] - 2026-12-23
 
