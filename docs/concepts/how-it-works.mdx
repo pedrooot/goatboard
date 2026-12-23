@@ -15,7 +15,7 @@ UI (React) ──REST + SSE──► server (Hono + SQLite) ◄──MCP── a
 |---|---|---|
 | **Server** | Serves the REST API, a live event stream (SSE), the MCP endpoint for agents and the built UI. Listens on `127.0.0.1` only. | `src/server.ts` |
 | **Board** | The SQLite database (`board.db`) and every board rule: claims, leases, dependencies, mentions, runs. Every change emits an event. | `src/db.ts` |
-| **Runner** | Decides which agent should work on what, starts `claude -p` (or `codex exec`, `gemini -p`, `opencode run`, `copilot -p`, `cursor-agent -p`) for it, follows its output and cleans up when it ends. | `src/runner.ts` |
+| **Runner** | Decides which agent should work on what, starts `claude -p` (or `codex exec`, `gemini -p`, `opencode run`, `copilot -p`, `cursor-agent -p`) for it, follows its output and cleans up when it ends. | `src/runner.ts`, with one module per engine in `src/runner/engines/` |
 | **Agents** | One Markdown file each in `agents/`: settings in the frontmatter, role prompt in the body. | `agents/*.md`, `src/agents.ts` |
 | **MCP tools** | What an agent uses to read and change the board while it runs. | `src/mcp.ts` |
 | **UI** | Shows the board and updates live from the event stream. | `web/` |

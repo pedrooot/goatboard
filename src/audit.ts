@@ -1,6 +1,6 @@
 import * as board from "./db.ts";
 import { redact } from "./findings.ts";
-import { readRunLog } from "./runner.ts";
+import { readRunLog } from "./runner/logs.ts";
 
 /**
  * The audit log: everything the board recorded (who created, moved, claimed, commented, approved, merged, imported or

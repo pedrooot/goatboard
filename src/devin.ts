@@ -14,7 +14,7 @@ import { parseRemote } from "./gitlab.ts";
  *
  * Only the person: Devin works in Devin's cloud, with Devin's credentials, and every session costs credits. No agent
  * of the board can call Devin, and its key never reaches a run. The key and organization come from DEVIN_API_KEY and
- * DEVIN_ORG_ID (dropped by runner.ts's agentEnv), or else from Settings, where they are kept encrypted
+ * DEVIN_ORG_ID (dropped by runner/env.ts's agentEnv), or else from Settings, where they are kept encrypted
  * (credentials.ts).
  */
 
