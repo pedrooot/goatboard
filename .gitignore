@@ -7,3 +7,6 @@ board.db*
 workspaces/
 logs/
 board.token
+
+# Python wheels downloaded for local tools (zizmor…)
+*.whl
