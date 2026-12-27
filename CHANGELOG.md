@@ -7,6 +7,15 @@ change the API, the MCP tools or agent files.
 From 0.2.0 on, release-please writes each entry from the commit messages
 (see CONTRIBUTING.md, "Releases").
 
+## [0.2.0](https://github.com/pedrooot/goatboard/compare/v0.1.0...v0.2.0) (2026-12-27)
+
+
+### Features
+
+* **findings:** sync GitHub security alerts ([#79](https://github.com/pedrooot/goatboard/issues/79)) ([96e8c3d](https://github.com/pedrooot/goatboard/commit/96e8c3d0c52a0573c145d58a45d04104ca62ca3b))
+* **github:** bring CI failures and reviews back to tasks ([#80](https://github.com/pedrooot/goatboard/issues/80)) ([c812a0f](https://github.com/pedrooot/goatboard/commit/c812a0f32f1eaa58f1944f196a0e3b954c589b67))
+* **schedules:** add recurring tasks ([#81](https://github.com/pedrooot/goatboard/issues/81)) ([9c0c636](https://github.com/pedrooot/goatboard/commit/9c0c63626fcea75141db33b2cd652e56680f438b))
+
 ## [0.1.0] - 2026-12-23
 
 The first release.
