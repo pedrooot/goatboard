@@ -129,6 +129,58 @@ pending merge until you turn merging on again.
   as the request is approved.
 </Warning>
 
+## Feedback from the pull request
+
+The board also reads what the pull request says back, so you do not have to copy CI failures or review comments into
+the task. It is on whenever **Pull requests** is not **Off**; turn it off with **Bring CI failures and reviews back to
+the task** in **Settings → Pull requests** (`pr_feedback` in `PATCH /api/runner`).
+
+Every two minutes, for each open pull request the board opened, it reads the checks on its head commit, the reviews
+and the comments, and posts what is new in the top-level task's thread:
+
+| On the pull request | In the task |
+|---|---|
+| A check **failed** or was cancelled | The check's name, its link and the last 40 lines of its log (GitHub Actions, or the GitLab job's trace), in one message. The task goes back to *To do*. |
+| A review that **asks for changes** (GitHub) | The review's text. The task goes back to *To do*. |
+| A comment **on a line of the diff** | The file, the line and the comment. The task goes back to *To do*. |
+| Any other comment, or a review that only comments | The comment, mentioning the agent that did the work, which [wakes it](/concepts/mentions) for a reply. The task stays where it is. |
+| An approval | Posted as is. Nobody is woken. |
+
+Only a task in *Review*, or in *Done* with its pull request still open, goes back to *To do*; a task an agent is
+already working on, or one that is *Blocked*, just gets the message. Going back to *To do* calls off a merge that was
+pending, since it was for a commit that needs more work. The dev reads the message in the thread on its next run, like
+any other.
+
+```text
+Checks failed on https://github.com/acme/shop/pull/42 at 3f9c2ab:
+
+- **test** (https://github.com/acme/shop/actions/runs/1234/job/5678)
+
+    FAIL src/totals.test.ts
+      ✕ rounds JPY to whole yen (4 ms)
+      Expected: 1200
+      Received: 1199.5
+```
+
+Each thing is told once: a check that fails again on a new commit is told again, and the same failure on the same
+commit is not. Comments written before the board opened the pull request are left out. A pass posts at most ten new
+comments per task; the rest come on the next one. `POST /api/tasks/:id/pr/feedback` reads a task's pull request now.
+
+<Note>
+  **Only people who may push are heard.** On a public repository anyone can comment, and a comment that reached an
+  agent could steer it. On GitHub only the repository's owner, members and collaborators count (the author
+  association GitHub gives each comment); on GitLab, project members with the Developer role or more. Other comments,
+  bots included, are left on the pull request for you to read. What is quoted is cleaned: secrets of a known shape are
+  replaced, invisible characters are taken out, and `@` names inside it are not mentions, so a log or a comment cannot
+  wake an agent or put a task in **Needs you**.
+</Note>
+
+On GitLab the checks are the merge request's pipeline: each failed job (jobs allowed to fail are left out), with the
+end of its trace. GitLab has no review states the board reads, so its threads count as comments: a note on a line of
+the diff sends the task back to *To do*, and any other note wakes the agent.
+
+The board never writes on the pull request. It only reads it, with your `gh` or `glab` login.
+
 ## What agents can and cannot do
 
 - **Agents only ask.** `board.merge_task` is the only way an agent takes part in a merge, and the board decides.

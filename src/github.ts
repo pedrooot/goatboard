@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import * as board from "./db.ts";
-import { CI_FILES, ciIncludes, gitlabForge, isGitlabHost, parseRemote } from "./gitlab.ts";
+import { CI_FILES, ciIncludes, gitlabForge, isGitlabHost, LOG_CHECKS, type PrFeedback, parseRemote, tail } from "./gitlab.ts";
 import { isMirror, localPath } from "./remote.ts";
 
 /**
@@ -138,7 +138,92 @@ function serverForge(url: string) {
     ) => Promise<{ head: string; state: "open" | "merged" | "closed"; conflict: boolean; unknown: boolean; blocked?: string }>,
     checks: refuse as (repo: string, n: number, sha: string, hasCi: boolean) => Promise<{ name: string; bucket: string }[]>,
     merge: refuse as (repo: string, n: number, sha: string) => Promise<void>,
+    feedback: refuse as (repo: string, n: number) => Promise<PrFeedback>,
   };
+}
+
+/** Who may push to the repository, as GitHub tells it: only their comments reach an agent. */
+const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const REVIEW_STATES: Record<string, PrFeedback["reviews"][number]["state"]> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes_requested",
+  COMMENTED: "commented",
+};
+
+/** A pull request's failed checks (with the end of their GitHub Actions logs), reviews and comments. */
+async function githubFeedback(repo: string, n: number): Promise<PrFeedback> {
+  const v = JSON.parse(await gh(repo, ["pr", "view", String(n), "--json", "headRefOid,state,reviews,comments"])) as {
+    headRefOid: string;
+    state: string;
+    reviews?: { id: string; author?: { login: string }; authorAssociation?: string; body?: string; state: string; submittedAt?: string }[];
+    comments?: { id: string; author?: { login: string }; authorAssociation?: string; body?: string; createdAt?: string }[];
+  };
+  const out: PrFeedback = {
+    state: v.state === "OPEN" ? "open" : v.state === "MERGED" ? "merged" : "closed",
+    head: v.headRefOid,
+    failed: [],
+    reviews: [],
+    comments: [],
+  };
+  for (const r of v.reviews ?? []) {
+    const state = Object.hasOwn(REVIEW_STATES, r.state) ? REVIEW_STATES[r.state] : null;
+    if (!state || !r.author) continue;
+    out.reviews.push({
+      id: `review:${r.id}`,
+      author: r.author.login,
+      trusted: TRUSTED_ASSOCIATIONS.has(r.authorAssociation ?? ""),
+      state,
+      body: r.body ?? "",
+      at: Date.parse(r.submittedAt ?? "") || 0,
+    });
+  }
+  for (const c of v.comments ?? []) {
+    if (!c.author) continue;
+    out.comments.push({
+      id: `comment:${c.id}`,
+      author: c.author.login,
+      trusted: TRUSTED_ASSOCIATIONS.has(c.authorAssociation ?? ""),
+      body: c.body ?? "",
+      at: Date.parse(c.createdAt ?? "") || 0,
+      path: null,
+      line: null,
+    });
+  }
+  // comments on lines of the diff are not in `gh pr view`: the REST API has them
+  const inline = await gh(repo, [
+    "api",
+    "--paginate",
+    `repos/{owner}/{repo}/pulls/${n}/comments`,
+    "--jq",
+    ".[] | {id, user: .user.login, association: .author_association, body, path, line: (.line // .original_line), created_at}",
+  ]);
+  for (const l of inline.split("\n").filter((x) => x.trim())) {
+    const c = JSON.parse(l) as { id: number; user: string; association: string; body: string; path: string; line: number | null; created_at: string };
+    out.comments.push({
+      id: `inline:${c.id}`,
+      author: c.user,
+      trusted: TRUSTED_ASSOCIATIONS.has(c.association),
+      body: c.body ?? "",
+      at: Date.parse(c.created_at) || 0,
+      path: c.path ?? null,
+      line: c.line ?? null,
+    });
+  }
+  const list = (await checks(repo, n, "name,bucket,link")) as { name: string; bucket: string; link?: string }[];
+  for (const c of list.filter((x) => x.bucket === "fail" || x.bucket === "cancel")) {
+    const job = /\/actions\/runs\/\d+\/job\/(\d+)/.exec(c.link ?? "")?.[1];
+    let log = "";
+    if (job && out.failed.length < LOG_CHECKS)
+      // each line is "job<TAB>step<TAB>time text": the text is what matters
+      log = tail(
+        (await gh(repo, ["run", "view", "--job", job, "--log-failed"]).catch(() => ""))
+          .split("\n")
+          .map((line) => (line.split("\t").pop() ?? "").replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, ""))
+          .join("\n"),
+      );
+    out.failed.push({ name: c.name, url: c.link || null, log });
+  }
+  return out;
 }
 
 function githubForge() {
@@ -166,6 +251,7 @@ function githubForge() {
       };
     },
     checks: (repo: string, n: number, _sha: string, _hasCi: boolean) => checks(repo, n),
+    feedback: githubFeedback,
     async merge(repo: string, n: number, sha: string) {
       // --match-head-commit: GitHub refuses if the head moved since the checks; never --admin, so branch protection holds
       await gh(repo, ["pr", "merge", String(n), "--squash", "--match-head-commit", sha]);
@@ -403,9 +489,9 @@ function fail(t: board.Task, status: board.Status, reason: string) {
 }
 
 /** The state of a pull request's checks: gh exits non-zero while any is pending or failing, with the list on stdout. */
-async function checks(repo: string, n: number): Promise<{ name: string; bucket: string }[]> {
+async function checks(repo: string, n: number, fields = "name,bucket"): Promise<{ name: string; bucket: string }[]> {
   try {
-    const { stdout } = await exec("gh", ["pr", "checks", String(n), "--json", "name,bucket"], {
+    const { stdout } = await exec("gh", ["pr", "checks", String(n), "--json", fields], {
       cwd: repo,
       env: { ...ENV, PATH: process.env.PATH },
       timeout: 120_000,

@@ -420,6 +420,9 @@ const es = {
     "Puede subir el informe de un escáner sobre la tarea que tiene: los hallazgos esperan en Backlog y su escaneo no verifica arreglos",
   prModeTitle:
     "Al pasar una tarea a Revisión, el tablero sube su rama board/task-N y abre una pull request (merge request en GitLab) con tus credenciales de gh o glab",
+  prFeedback: "Traer los fallos del CI y las revisiones a la tarea",
+  prFeedbackHint:
+    "Cada 2 minutos el tablero lee las pull requests abiertas. Un check que falla, una petición de cambios o un comentario en una línea devuelven la tarea a Por hacer, con el final del log; otro comentario despierta al agente que hizo el trabajo. Solo cuentan quienes pueden hacer push al repo.",
   pullRequest: "Pull request",
   newAgent: "Nuevo agente",
   editAgent: (n: string) => `Editar ${n}`,
@@ -922,6 +925,9 @@ const en: Dict = {
     "It can hand the board a scanner's report about the task it holds: findings wait in Backlog and its scan never verifies a fix",
   prModeTitle:
     "When a task reaches Review, the board pushes its board/task-N branch and opens a pull request (a merge request on GitLab) with your gh or glab credentials",
+  prFeedback: "Bring CI failures and reviews back to the task",
+  prFeedbackHint:
+    "Every 2 minutes the board reads the open pull requests. A failed check, a request for changes or a comment on a line sends the task back to To do, with the end of the log; any other comment wakes the agent that did the work. Only people who may push to the repository count.",
   pullRequest: "Pull request",
   newAgent: "New agent",
   editAgent: (n) => `Edit ${n}`,

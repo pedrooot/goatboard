@@ -1271,6 +1271,18 @@ function GitSettings({ r, guard }: { r: RunnerState; guard: Guard }) {
         </div>
       </div>
       <div className="set-hint">{L.prModeTitle}</div>
+      {r.pull_requests !== "off" && (
+        <div className="set-sub">
+          <label className="switch compact">
+            <input type="checkbox" checked={r.pr_feedback !== false} onChange={(e) => guard(api.setRunner({ pr_feedback: e.target.checked }))} />
+            <span className="track" />
+            <span className="switch-text">
+              <b>{L.prFeedback}</b>
+            </span>
+          </label>
+          <div className="set-hint">{L.prFeedbackHint}</div>
+        </div>
+      )}
     </div>
   );
 }

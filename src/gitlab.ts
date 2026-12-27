@@ -95,6 +95,34 @@ export interface MrView {
   unknown: boolean;
 }
 
+/**
+ * What a pull or merge request says back to the board's work (pr-feedback.ts): checks that failed on its head, with
+ * the end of their logs, and what people wrote on it. Texts are raw here: pr-feedback.ts cleans them.
+ */
+export interface PrFeedback {
+  state: "open" | "closed" | "merged";
+  head: string;
+  /** checks that failed or were cancelled on the head commit; at most a few carry a log tail */
+  failed: { name: string; url: string | null; log: string }[];
+  /** reviews: GitHub only (approved, changes requested, or a comment with the review) */
+  reviews: { id: string; author: string; trusted: boolean; state: "approved" | "changes_requested" | "commented"; body: string; at: number }[];
+  /** comments on the request; path and line when they are on a line of the diff */
+  comments: { id: string; author: string; trusted: boolean; body: string; at: number; path: string | null; line: number | null }[];
+}
+
+/** How many failed checks get the end of their log fetched, and how many of its last lines are kept. */
+export const LOG_CHECKS = 3;
+export const LOG_LINES = 40;
+/** The last lines of a log, without colour codes. */
+export const tail = (text: string, n = LOG_LINES) =>
+  text
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI colour codes are what this removes
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+    .split(/\r?\n/)
+    .filter((l) => l.trim())
+    .slice(-n)
+    .join("\n");
+
 const enc = (path: string) => encodeURIComponent(path);
 
 /** detailed_merge_status values that mean "wait", and those the board's own checks of the pipeline cover. */
@@ -175,6 +203,73 @@ export function gitlabForge(run: Run, remote: Remote) {
                 ? "skipping"
                 : "pending";
       return [{ name: `pipeline #${p.id} (${p.status})`, bucket }];
+    },
+
+    /**
+     * The merge request's failed pipeline jobs on its head, with the end of their traces, and its notes. A note counts
+     * as trusted when its author is a member of the project with Developer access or more: anyone else who may comment
+     * (on a public project, anyone) never reaches an agent.
+     */
+    async feedback(repo: string, n: number): Promise<PrFeedback> {
+      const mr = JSON.parse(await api(repo, [`${project}/merge_requests/${n}`])) as {
+        state: string;
+        sha: string;
+        head_pipeline?: { id: number; sha: string; status: string } | null;
+      };
+      const out: PrFeedback = {
+        state: mr.state === "opened" ? "open" : mr.state === "merged" ? "merged" : "closed",
+        head: mr.sha,
+        failed: [],
+        reviews: [],
+        comments: [],
+      };
+      const p = mr.head_pipeline;
+      if (p && p.sha === mr.sha && (p.status === "failed" || p.status === "canceled")) {
+        const jobs = JSON.parse((await api(repo, [`${project}/pipelines/${p.id}/jobs?scope[]=failed&scope[]=canceled&per_page=20`])) || "[]") as {
+          id: number;
+          name: string;
+          stage?: string;
+          web_url?: string;
+          allow_failure?: boolean;
+        }[];
+        const counted = jobs.filter((j) => !j.allow_failure);
+        for (const [i, j] of counted.entries()) {
+          const log = i < LOG_CHECKS ? tail(await api(repo, [`${project}/jobs/${j.id}/trace`]).catch(() => "")) : "";
+          out.failed.push({ name: j.stage ? `${j.stage}: ${j.name}` : j.name, url: j.web_url ?? null, log });
+        }
+        if (!counted.length) out.failed.push({ name: `pipeline #${p.id} (${p.status})`, url: null, log: "" });
+      }
+      const notes = JSON.parse((await api(repo, [`${project}/merge_requests/${n}/notes?sort=asc&order_by=created_at&per_page=100`])) || "[]") as {
+        id: number;
+        body: string;
+        system?: boolean;
+        created_at: string;
+        author?: { id: number; username: string; bot?: boolean };
+        position?: { new_path?: string; new_line?: number | null; old_path?: string; old_line?: number | null } | null;
+      }[];
+      const access = new Map<number, boolean>();
+      for (const note of notes) {
+        if (note.system || !note.author) continue;
+        let trusted = access.get(note.author.id);
+        if (trusted === undefined) {
+          trusted = await api(repo, [`${project}/members/all/${note.author.id}`]).then(
+            (m) => (JSON.parse(m) as { access_level?: number }).access_level! >= 30,
+            () => false,
+          );
+          access.set(note.author.id, trusted);
+        }
+        const pos = note.position;
+        out.comments.push({
+          id: `note:${note.id}`,
+          author: note.author.username,
+          trusted,
+          body: note.body ?? "",
+          at: Date.parse(note.created_at) || 0,
+          path: pos?.new_path ?? pos?.old_path ?? null,
+          line: pos?.new_line ?? pos?.old_line ?? null,
+        });
+      }
+      return out;
     },
 
     /** Squash-merges the merge request only if its head is still the reviewed commit (GitLab's `sha` check). */

@@ -3058,3 +3058,13 @@ code {
   display: inline-flex;
   animation: spin 0.9s linear infinite;
 }
+
+/* a setting that belongs to the one above it (pull request feedback, under Pull requests) */
+.set-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}

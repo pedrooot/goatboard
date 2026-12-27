@@ -190,6 +190,8 @@ export interface RunnerState {
   concurrency: number;
   daily_budget_usd: number;
   pull_requests: PrMode;
+  /** failed checks and reviews on a task's pull request come back to the task */
+  pr_feedback: boolean;
   security_gate: boolean;
   sensitive_paths: string[];
   spent_today: number;

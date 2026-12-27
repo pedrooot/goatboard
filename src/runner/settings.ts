@@ -16,6 +16,8 @@ export interface RunnerSettings {
   daily_budget_usd: number;
   /** what the board does on GitHub when a task reaches review (github.ts) */
   pull_requests: PrMode;
+  /** with pull requests on: failed checks and reviews on a task's pull request come back to the task (pr-feedback.ts) */
+  pr_feedback: boolean;
   /** two keys (review and security review) for branches that change sensitive files (gate.ts) */
   security_gate: boolean;
   sensitive_paths: string[];
@@ -27,6 +29,7 @@ const DEFAULTS: RunnerSettings = {
   concurrency: 2,
   daily_budget_usd: 10,
   pull_requests: "off",
+  pr_feedback: true,
   security_gate: false,
   sensitive_paths: DEFAULT_SENSITIVE_PATHS,
   daily_token_limits: {},
@@ -42,6 +45,7 @@ export const setSettings = (patch: Partial<RunnerSettings>) => {
   if (patch.concurrency != null) patch.concurrency = Math.max(1, Math.min(MAX_CONCURRENCY, Math.round(patch.concurrency)));
   if (patch.pull_requests != null && !PR_MODES.includes(patch.pull_requests))
     throw new board.BoardError(`pull_requests must be one of: ${PR_MODES.join(", ")}`);
+  if (patch.pr_feedback != null && typeof patch.pr_feedback !== "boolean") throw new board.BoardError("pr_feedback must be true or false");
   if (patch.security_gate != null && typeof patch.security_gate !== "boolean") throw new board.BoardError("security_gate must be true or false");
   if (patch.sensitive_paths != null) {
     const ok = Array.isArray(patch.sensitive_paths) && patch.sensitive_paths.every((p) => typeof p === "string" && p.length <= 200);

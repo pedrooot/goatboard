@@ -19,6 +19,7 @@ import * as githubAlerts from "./github-alerts.ts";
 import { allowedHosts, hostOf, isAllowed, isRemoteHost, sessionCookie } from "./hosts.ts";
 import { handleMcp } from "./mcp.ts";
 import * as notify from "./notify.ts";
+import * as prFeedback from "./pr-feedback.ts";
 import * as runner from "./runner.ts";
 
 const app = new Hono<{ Variables: { caller: Caller } }>();
@@ -190,6 +191,9 @@ app.post("/api/tasks/:id/devin/handoff", async (c) => {
   return c.json(await devin.handOff(id(c.req.param("id")), typeof note === "string" ? note.slice(0, 4000) : undefined), 201);
 });
 app.get("/api/tasks/:id/devin", (c) => c.json(devin.listSessions(id(c.req.param("id")))));
+// what a task's pull request says back (pr-feedback.ts): read it now instead of on the next pass
+app.post("/api/tasks/:id/pr/feedback", async (c) => c.json({ result: await prFeedback.checkTask(id(c.req.param("id"))) }));
+
 // GitHub's security alerts (github-alerts.ts), with the person's gh login: the person's only, like Devin
 app.get("/api/github-alerts", async (c) => c.json(await githubAlerts.state()));
 app.patch("/api/github-alerts", async (c) => {
@@ -359,4 +363,5 @@ serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   notify.startNotifications(`http://localhost:${port}`);
   devin.startDevin();
   githubAlerts.startGithubAlerts();
+  prFeedback.startFeedback();
 });
