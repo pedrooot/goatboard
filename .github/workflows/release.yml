@@ -3,7 +3,8 @@ name: Release
 # release-please (release-please-config.json): every push to main updates a release pull request with the next version
 # and its changelog, worked out from the commit messages; merging that pull request tags the version and publishes the
 # GitHub release. It needs RELEASE_PLEASE_TOKEN (see CONTRIBUTING.md): a pull request opened with the workflow's own
-# token runs no checks, and main requires them.
+# token runs no checks, and main requires them. release-please names a release after its tag (v0.2.0) and cannot be told
+# otherwise, so the last step renames it "GoatBoard 0.2.0", as the releases before it.
 
 on:
   push:
@@ -36,3 +37,13 @@ jobs:
         run: |
           npx --yes release-please@17.13.1 github-release --token="$RELEASE_TOKEN" --repo-url="$REPO"
           npx --yes release-please@17.13.1 release-pr --token="$RELEASE_TOKEN" --repo-url="$REPO"
+      - name: Name new releases "GoatBoard X.Y.Z"
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release list --repo "$REPO" --limit 20 --json tagName,name \
+            --jq '.[] | select(.name == .tagName and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tagName' |
+            while read -r tag; do
+              gh release edit "$tag" --repo "$REPO" --title "GoatBoard ${tag#v}"
+            done

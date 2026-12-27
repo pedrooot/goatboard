@@ -113,7 +113,10 @@ Releases are made by [release-please](https://github.com/googleapis/release-plea
    a `fix` commit the patch version (0.1.0 → 0.1.1). A breaking change
    (`feat(api)!:` or a `BREAKING CHANGE:` footer) also bumps only the minor
    version.
-3. Merging that pull request tags `vX.Y.Z` and publishes the GitHub release.
+3. Merging that pull request tags `vX.Y.Z` and publishes the GitHub release,
+   named `GoatBoard X.Y.Z`. release-please names it after the tag and has no
+   setting for that, so the workflow's last step renames any release still
+   called `vX.Y.Z`.
 
 The changelog shows `feat`, `fix`, `perf` and `deps` commits, so their subjects
 should read well to users.
