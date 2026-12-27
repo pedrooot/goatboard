@@ -291,9 +291,44 @@ const es = {
   edit: "Editar",
   delete: "Borrar",
   close: "Cerrar (Esc)",
+  schNew: "Nueva tarea programada",
+  schList: "Programadas",
+  schTitle: "Título (con {date} para la fecha del día)",
+  schDescription: "Descripción: qué hacer y cómo comprobarlo",
+  schEvery: { hours: "Cada X horas", day: "Cada día", week: "Cada semana" } as Record<string, string>,
+  schEveryHours: "Cada",
+  schDay: "Día",
+  schAt: "Hora",
+  schDays: ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"],
+  schAssignee: "Agente",
+  schAnyAgent: "Cualquier agente",
+  schStatus: { todo: "En Por hacer", backlog: "En Backlog" } as Record<string, string>,
+  schSkip: "Saltar si la anterior sigue abierta",
+  schAdd: "Programar",
+  schHint:
+    "El tablero crea la tarea a su hora, en la hora local de esta máquina. En Por hacer, los agentes la cogen solos; en Backlog, espera a que la muevas. Si el tablero estaba apagado, la que se perdió se crea una vez al volver.",
+  schCadence: (c: { every: string; hours?: number; day?: number; at?: string }) =>
+    c.every === "hours"
+      ? c.hours === 1
+        ? "Cada hora"
+        : `Cada ${c.hours} horas`
+      : c.every === "day"
+        ? `Cada día a las ${c.at}`
+        : `Cada ${["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][c.day ?? 0]} a las ${c.at}`,
+  schNext: (w: string) => `próxima: ${w}`,
+  schPaused: "en pausa",
+  schLast: (id: number) => `última: #${id}`,
+  schSkipped: (why: string) => `No se creó la última: ${why}`,
+  schRunNow: "Crear ahora",
+  schRunNowTip: "Crea la tarea ya, aunque la anterior siga abierta",
+  schPause: "Pausar",
+  schResume: "Reanudar",
+  schDelete: "Borrar",
+  schConfirmDelete: (t: string) => `¿Borrar la programación «${t}»? Las tareas que ya creó se quedan.`,
   settingsTab: {
     general: "General",
     agents: "Agentes",
+    schedules: "Programadas",
     git: "Pull requests",
     security: "Seguridad",
     notifications: "Avisos",
@@ -302,6 +337,7 @@ const es = {
   settingsTabHint: {
     general: "Idioma y aspecto de este navegador.",
     agents: "Cuántos agentes trabajan a la vez y cuánto pueden gastar al día.",
+    schedules: "Tareas que el tablero crea solo, cada cierto tiempo.",
     git: "Qué hace el tablero con la rama de una tarea en GitHub o GitLab.",
     security: "Revisiones extra para los cambios que tocan código sensible.",
     notifications: "Cuándo y dónde te avisa el tablero.",
@@ -798,9 +834,44 @@ const en: Dict = {
   edit: "Edit",
   delete: "Delete",
   close: "Close (Esc)",
+  schNew: "New recurring task",
+  schList: "Scheduled",
+  schTitle: "Title ({date} becomes the day's date)",
+  schDescription: "Description: what to do and how to check it",
+  schEvery: { hours: "Every few hours", day: "Daily", week: "Weekly" },
+  schEveryHours: "Every",
+  schDay: "Day",
+  schAt: "Time",
+  schDays: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+  schAssignee: "Agent",
+  schAnyAgent: "Any agent",
+  schStatus: { todo: "In To do", backlog: "In Backlog" },
+  schSkip: "Skip while the last one is open",
+  schAdd: "Schedule",
+  schHint:
+    "The board creates the task on time, in this machine's local time. In To do, agents pick it up on their own; in Backlog, it waits for you. If the board was off, a missed run happens once when it is back.",
+  schCadence: (c) =>
+    c.every === "hours"
+      ? c.hours === 1
+        ? "Every hour"
+        : `Every ${c.hours} hours`
+      : c.every === "day"
+        ? `Daily at ${c.at}`
+        : `Every ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][c.day ?? 0]} at ${c.at}`,
+  schNext: (w) => `next: ${w}`,
+  schPaused: "paused",
+  schLast: (id) => `last: #${id}`,
+  schSkipped: (why) => `The last run made no task: ${why}`,
+  schRunNow: "Run now",
+  schRunNowTip: "Create the task now, even if the last one is still open",
+  schPause: "Pause",
+  schResume: "Resume",
+  schDelete: "Delete",
+  schConfirmDelete: (t) => `Delete the schedule “${t}”? The tasks it already made stay.`,
   settingsTab: {
     general: "General",
     agents: "Agents",
+    schedules: "Recurring",
     git: "Pull requests",
     security: "Security",
     notifications: "Notifications",
@@ -809,6 +880,7 @@ const en: Dict = {
   settingsTabHint: {
     general: "Language and look, in this browser.",
     agents: "How many agents work at once, and how much they may spend a day.",
+    schedules: "Tasks the board creates on its own, on a schedule.",
     git: "What the board does with a task's branch on GitHub or GitLab.",
     security: "Extra review for changes that touch sensitive code.",
     notifications: "When and where the board tells you.",

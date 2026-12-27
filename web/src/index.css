@@ -3068,3 +3068,81 @@ code {
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+
+/* recurring tasks (Settings → Recurring) */
+.sch-form {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+}
+.sch-form input:not([type="checkbox"]),
+.sch-form textarea,
+.sch-form select {
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  outline: 0;
+}
+.sch-form textarea {
+  resize: vertical;
+}
+.sch-form input:focus,
+.sch-form textarea:focus,
+.sch-form select:focus {
+  border-color: var(--accent);
+}
+.sch-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sch-when > input.mono {
+  flex: 1;
+}
+.sch-when label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sch-when input.num {
+  width: 64px;
+}
+.sch-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.sch-item:first-of-type {
+  border-top: 0;
+}
+.sch-item.off b {
+  color: var(--muted);
+}
+.sch-item-main {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  min-width: 0;
+}
+.sch-item-main .set-hint {
+  padding-top: 0;
+}
+.sch-item-actions {
+  display: flex;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.link-btn.danger {
+  color: var(--danger, #c0392b);
+}

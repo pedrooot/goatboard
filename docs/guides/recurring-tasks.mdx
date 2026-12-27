@@ -1,0 +1,91 @@
+---
+title: "Recurring tasks"
+description: "Let the board create a task on its own every few hours, every day or every week: dependency checks, nightly scans, weekly reviews."
+---
+
+Some work comes round on its own: check the dependencies every Monday, run the scanners every night and import what
+they find, look at the error dashboard every few hours. A **recurring task** is a template the board turns into an
+ordinary task on a schedule. In *To do*, the agents pick it up like any other; in *Backlog*, it waits for you.
+
+## Create one
+
+<Tabs>
+  <Tab title="Board">
+    Open **Settings → Recurring** and fill in **New recurring task**:
+
+    - **Title**, and a **description** with what to do and how to check it: it is what the agent reads. `{date}` in
+      the title becomes the day the task is created (`Dependency check {date}` → `Dependency check 2026-12-28`).
+    - **When**: every few hours (1 to 168), every day at a time, or every week on a day at a time.
+    - **Working directory** and **agent** (or any agent), as for any task.
+    - **In To do** or **In Backlog**: where the task goes.
+    - **Skip while the last one is open** (on by default).
+
+    Press **Schedule**. The list below shows each schedule, when it runs next and the last task it made, with
+    **Run now**, **Pause** (or **Resume**) and **Delete**.
+  </Tab>
+  <Tab title="CLI">
+    ```bash
+    npm run board -- schedule add "Dependency check {date}" --every week --day mon --at 09:00 \
+      -d "Run npm audit, fix what it finds and open a pull request." -a dev --workdir ~/code/shop
+    npm run board -- schedule add "Nightly secrets scan" --every day --at 02:30 --backlog
+    npm run board -- schedule add "Check the error dashboard" --every hours --hours 6 --always
+
+    npm run board -- schedules                 # each one, its next run and its last task
+    npm run board -- schedule run 1            # create its task now
+    npm run board -- schedule pause 3          # or resume 3, rm 3
+    ```
+    `--every` is `day` (or `daily`), `week` (or `weekly`) or `hours`; `--day` is `mon` … `sun`; `--backlog` puts the
+    tasks in *Backlog*; `--always` turns off skipping while the last one is open. `-d`, `-a`, `-p`, `-t` and
+    `--workdir` are as for `board add`.
+  </Tab>
+  <Tab title="REST">
+    ```bash
+    curl -X POST http://localhost:7777/api/schedules \
+      -H "Authorization: Bearer $(cat board.token)" -H "content-type: application/json" \
+      -d '{"title": "Dependency check {date}", "description": "Run npm audit…", "assignee": "dev",
+           "workdir": "~/code/shop", "cadence": {"every": "week", "day": 1, "at": "09:00"}}'
+    ```
+    See the [REST reference](/reference/rest-api#recurring-tasks).
+  </Tab>
+</Tabs>
+
+## When it runs
+
+- **Local time.** Times are the board machine's local time, and stay the same wall-clock time across daylight saving
+  changes. Every few hours counts from when the schedule was made (or last ran).
+- **The first run** is the next time the schedule comes round, not right away. **Run now** creates the task at once.
+- **Missed runs happen once.** If the board was off when a run was due, it creates the task once when it starts
+  again, not once for every run it missed, and the next run counts from then.
+- **Skip while the last one is open.** If the task the schedule made last is not *Done*, the run is skipped and the
+  schedule says so (*The last run made no task: task #42 from the last run is not done yet*). A slow week does not pile
+  up copies. Turn it off (`--always`, `skip_if_open: false`) for work where every run counts. **Run now** always
+  creates the task: you asked for it.
+- **Paused** schedules do not run. Resuming one, or changing when it runs, counts from that moment: there is no run
+  for the time it was paused.
+
+Each task says where it came from at the end of its description (*Created by schedule #3, every Monday at 09:00*), and
+its author is `schedule` (yours, with **Run now**). Deleting a schedule leaves the tasks it made.
+
+## What it costs
+
+A task in *To do* starts a run like any other, so a schedule spends agent time on its own. The runner's limits still
+hold: agents only work while the runner is on, within the [concurrency, daily budget and token
+limits](/guides/running-agents#limits). To try a schedule without spending, put its tasks in *Backlog* first.
+
+## Ideas
+
+| Every | Task |
+|---|---|
+| Monday at 09:00 | *Dependency check {date}*: run `npm audit` (or `pip-audit`, `cargo audit`), upgrade what is safe, open a pull request. |
+| Night at 02:00 | *Scan {date}*: run Semgrep and trufflehog and import the reports with `board import`, so new findings become tasks. |
+| Friday at 16:00 | *Weekly review*: read the week's merged pull requests and write up what changed, in the thread. |
+| 6 hours | *Flaky tests*: run the suite three times and open a bug for any test that fails only sometimes. |
+
+With [GitHub security alerts](/guides/github-alerts) or [Devin Security](/guides/devin), their own schedules already
+bring findings in: a recurring task is for work the agents do, not for syncing.
+
+## Security
+
+Only you make schedules: from the UI, the REST API or the CLI, never through MCP. An agent that could make recurring
+work could make work without end, so no agent tool reaches them. The tasks a schedule makes are ordinary tasks, with
+the same rules as any other.

@@ -7,6 +7,7 @@ import {
   api,
   type BoardEvent,
   type BoardNotification,
+  type Cadence,
   type CredentialState,
   type DevinSession,
   type DevinState,
@@ -26,6 +27,7 @@ import {
   type PrMode,
   type Run,
   type RunnerState,
+  type Schedule,
   SEVERITIES,
   type Severity,
   STATUSES,
@@ -198,6 +200,7 @@ const Icon = {
   ),
   chevron: svg(12, <path d="M5 6.5l3 3 3-3" {...stroke} strokeWidth={1.6} />),
   refresh: svg(14, <path d="M12.8 6.5A5 5 0 1 0 13 9.5M13 3v3.5H9.5" {...stroke} />),
+  clock: svg(15, <path d="M8 2.2a5.8 5.8 0 100 11.6A5.8 5.8 0 008 2.2zM8 4.8V8l2.2 1.4" {...stroke} />),
   sun: svg(
     14,
     <>
@@ -1063,11 +1066,12 @@ function EngineTokens({ r }: { r: RunnerState }) {
 }
 
 /** Everything you set once and rarely touch: language, theme and the runner's limits. */
-type SettingsTab = "general" | "agents" | "git" | "security" | "notifications" | "integrations";
-const SETTINGS_TABS: SettingsTab[] = ["general", "agents", "git", "security", "notifications", "integrations"];
+type SettingsTab = "general" | "agents" | "schedules" | "git" | "security" | "notifications" | "integrations";
+const SETTINGS_TABS: SettingsTab[] = ["general", "agents", "schedules", "git", "security", "notifications", "integrations"];
 const SETTINGS_ICONS: Record<SettingsTab, ReactNode> = {
   general: Icon.gear,
   agents: Icon.bolt,
+  schedules: Icon.clock,
   git: Icon.branch,
   security: Icon.shield,
   notifications: Icon.bell,
@@ -1130,6 +1134,7 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
               <div className="settings-body">
                 {tab === "general" && <GeneralSettings />}
                 {tab === "agents" && (r ? <AgentSettings r={r} guard={guard} /> : null)}
+                {tab === "schedules" && <ScheduleSettings guard={guard} />}
                 {tab === "git" && (r ? <GitSettings r={r} guard={guard} /> : null)}
                 {tab === "security" && (r ? <SecuritySettings r={r} guard={guard} /> : null)}
                 {tab === "notifications" && (
@@ -1499,6 +1504,176 @@ function SyncButton({ guard, run, disabled }: { guard: Guard; run: () => Promise
         </span>
       ))}
     </div>
+  );
+}
+
+/** A local date and time, short: "Mon 28 Dec, 09:00". */
+const whenText = (ms: number, lang: string) =>
+  new Date(ms).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** Recurring tasks: the board creates a task from a template every few hours, every day or every week. */
+function ScheduleSettings({ guard }: { guard: Guard }) {
+  const { t: L, lang } = usePrefs();
+  const [list, setList] = useState<Schedule[] | null>(null);
+  const [agents, setAgents] = useState<string[]>([]);
+  const blank = {
+    title: "",
+    description: "",
+    every: "week" as Cadence["every"],
+    hours: 24,
+    day: 1,
+    at: "09:00",
+    workdir: "",
+    assignee: "",
+    status: "todo" as "todo" | "backlog",
+    skip: true,
+  };
+  const [f, setF] = useState(blank);
+  const load = () => api.schedules().then(setList, () => {});
+  useEffect(() => {
+    api.schedules().then(setList, () => {});
+    api.agents().then(
+      (a) => setAgents(a.filter((x) => x.configured && x.enabled !== false).map((x) => x.name)),
+      () => {},
+    );
+  }, []);
+  if (!list) return null;
+  const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
+  const cadence = (): Cadence =>
+    f.every === "hours"
+      ? { every: "hours", hours: f.hours }
+      : f.every === "day"
+        ? { every: "day", at: f.at }
+        : { every: "week", day: f.day, at: f.at };
+  return (
+    <>
+      <div className="set-card">
+        <div className="set-card-title">{L.schNew}</div>
+        <form
+          className="sch-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!f.title.trim()) return;
+            guard(
+              api
+                .createSchedule({
+                  title: f.title,
+                  description: f.description,
+                  cadence: cadence(),
+                  workdir: f.workdir || null,
+                  assignee: f.assignee || null,
+                  status: f.status,
+                  skip_if_open: f.skip,
+                })
+                .then(() => {
+                  setF(blank);
+                  load();
+                }),
+            );
+          }}
+        >
+          <input placeholder={L.schTitle} value={f.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
+          <textarea placeholder={L.schDescription} rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} />
+          <div className="sch-when">
+            <div className="seg">
+              {(["hours", "day", "week"] as const).map((k) => (
+                <button type="button" key={k} aria-pressed={f.every === k} className={f.every === k ? "on" : ""} onClick={() => set({ every: k })}>
+                  {L.schEvery[k]}
+                </button>
+              ))}
+            </div>
+            {f.every === "hours" ? (
+              <label>
+                {L.schEveryHours}
+                <input className="num" type="number" min={1} max={168} value={f.hours} onChange={(e) => set({ hours: Number(e.target.value) })} />
+              </label>
+            ) : (
+              <>
+                {f.every === "week" && (
+                  <select value={f.day} aria-label={L.schDay} onChange={(e) => set({ day: Number(e.target.value) })}>
+                    {L.schDays.map((d, i) => (
+                      <option key={d} value={i}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input type="time" value={f.at} aria-label={L.schAt} onChange={(e) => set({ at: e.target.value })} />
+              </>
+            )}
+          </div>
+          <div className="sch-when">
+            <input
+              className="mono"
+              placeholder={L.devinWorkdir}
+              value={f.workdir}
+              spellCheck={false}
+              onChange={(e) => set({ workdir: e.target.value })}
+            />
+            <select value={f.assignee} aria-label={L.schAssignee} onChange={(e) => set({ assignee: e.target.value })}>
+              <option value="">{L.schAnyAgent}</option>
+              {agents.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+            <div className="seg">
+              {(["todo", "backlog"] as const).map((k) => (
+                <button type="button" key={k} aria-pressed={f.status === k} className={f.status === k ? "on" : ""} onClick={() => set({ status: k })}>
+                  {L.schStatus[k]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="switch compact">
+            <input type="checkbox" checked={f.skip} onChange={(e) => set({ skip: e.target.checked })} />
+            <span className="track" />
+            <span className="switch-text">
+              <b>{L.schSkip}</b>
+            </span>
+          </label>
+          <div>
+            <button type="submit" className="btn primary" disabled={!f.title.trim()}>
+              {L.schAdd}
+            </button>
+          </div>
+          <span className="set-hint">{L.schHint}</span>
+        </form>
+      </div>
+      {list.length > 0 && (
+        <div className="set-card">
+          <div className="set-card-title">{L.schList}</div>
+          {list.map((s) => (
+            <div className={`sch-item ${s.enabled ? "" : "off"}`} key={s.id}>
+              <div className="sch-item-main">
+                <b>{s.title}</b>
+                <span className="set-hint">
+                  {L.schCadence(s.cadence)} · {s.enabled ? L.schNext(whenText(s.next_at, lang)) : L.schPaused}
+                  {s.last_task_id ? ` · ${L.schLast(s.last_task_id)}` : ""}
+                </span>
+                {s.last_error && <span className="set-hint">{L.schSkipped(s.last_error)}</span>}
+              </div>
+              <div className="sch-item-actions">
+                <button type="button" className="link-btn" onClick={() => guard(api.runSchedule(s.id).then(load))} title={L.schRunNowTip}>
+                  {L.schRunNow}
+                </button>
+                <button type="button" className="link-btn" onClick={() => guard(api.updateSchedule(s.id, { enabled: !s.enabled }).then(load))}>
+                  {s.enabled ? L.schPause : L.schResume}
+                </button>
+                <button
+                  type="button"
+                  className="link-btn danger"
+                  onClick={() => window.confirm(L.schConfirmDelete(s.title)) && guard(api.deleteSchedule(s.id).then(load))}
+                >
+                  {L.schDelete}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

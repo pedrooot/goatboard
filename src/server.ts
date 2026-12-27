@@ -21,6 +21,7 @@ import { handleMcp } from "./mcp.ts";
 import * as notify from "./notify.ts";
 import * as prFeedback from "./pr-feedback.ts";
 import * as runner from "./runner.ts";
+import * as schedules from "./schedules.ts";
 
 const app = new Hono<{ Variables: { caller: Caller } }>();
 const BOARD_TOKEN = loadBoardToken();
@@ -191,6 +192,18 @@ app.post("/api/tasks/:id/devin/handoff", async (c) => {
   return c.json(await devin.handOff(id(c.req.param("id")), typeof note === "string" ? note.slice(0, 4000) : undefined), 201);
 });
 app.get("/api/tasks/:id/devin", (c) => c.json(devin.listSessions(id(c.req.param("id")))));
+// recurring tasks (schedules.ts): the person's only, like the integrations; agents never reach these
+app.get("/api/schedules", (c) => c.json(schedules.listSchedules()));
+app.post("/api/schedules", async (c) => c.json(schedules.createSchedule(await c.req.json(), actor(c)), 201));
+app.get("/api/schedules/:id", (c) => c.json(schedules.getSchedule(id(c.req.param("id")))));
+app.patch("/api/schedules/:id", async (c) => c.json(schedules.updateSchedule(id(c.req.param("id")), await c.req.json(), actor(c))));
+app.delete("/api/schedules/:id", (c) => {
+  schedules.deleteSchedule(id(c.req.param("id")), actor(c));
+  return c.body(null, 204);
+});
+// run it now, even if the task it created last is still open: the person asked
+app.post("/api/schedules/:id/run", (c) => c.json(schedules.runSchedule(id(c.req.param("id")), actor(c), true), 201));
+
 // what a task's pull request says back (pr-feedback.ts): read it now instead of on the next pass
 app.post("/api/tasks/:id/pr/feedback", async (c) => c.json({ result: await prFeedback.checkTask(id(c.req.param("id"))) }));
 
@@ -364,4 +377,5 @@ serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   devin.startDevin();
   githubAlerts.startGithubAlerts();
   prFeedback.startFeedback();
+  schedules.startSchedules();
 });

@@ -352,6 +352,27 @@ export interface GithubAlertsState {
   last_sync: Record<string, GithubAlertsSync>;
 }
 
+export type Cadence = { every: "hours"; hours: number } | { every: "day"; at: string } | { every: "week"; day: number; at: string };
+export interface Schedule {
+  id: number;
+  title: string;
+  description: string;
+  type: string;
+  priority: number;
+  assignee: string | null;
+  workdir: string | null;
+  status: "todo" | "backlog";
+  cadence: Cadence;
+  enabled: boolean;
+  skip_if_open: boolean;
+  next_at: number;
+  last_at: number | null;
+  last_task_id: number | null;
+  last_error: string | null;
+  runs: number;
+}
+export type ScheduleInput = Partial<Omit<Schedule, "id" | "next_at" | "last_at" | "last_task_id" | "last_error" | "runs">>;
+
 export const api = {
   tasks: () => req<Task[]>("GET", "/api/tasks"),
   task: (id: number) => req<TaskDetail>("GET", `/api/tasks/${id}`),
@@ -378,6 +399,11 @@ export const api = {
   removeDevinCredentials: () => req<DevinState>("DELETE", "/api/devin/credentials"),
   setDevin: (p: Partial<Omit<DevinState, "configured" | "org_id" | "sessions" | "credentials">>) => req<DevinState>("PATCH", "/api/devin", p),
   devinSync: () => req<DevinSync[]>("POST", "/api/devin/sync", {}),
+  schedules: () => req<Schedule[]>("GET", "/api/schedules"),
+  createSchedule: (p: ScheduleInput) => req<Schedule>("POST", "/api/schedules", p),
+  updateSchedule: (id: number, p: ScheduleInput) => req<Schedule>("PATCH", `/api/schedules/${id}`, p),
+  deleteSchedule: (id: number) => req<null>("DELETE", `/api/schedules/${id}`),
+  runSchedule: (id: number) => req<{ task_id?: number; skipped?: string }>("POST", `/api/schedules/${id}/run`, {}),
   githubAlerts: () => req<GithubAlertsState>("GET", "/api/github-alerts"),
   setGithubAlerts: (p: Partial<Pick<GithubAlertsState, "repos" | "sources" | "sync_minutes" | "min_severity">>) =>
     req<GithubAlertsState>("PATCH", "/api/github-alerts", p),

@@ -155,6 +155,12 @@ it a task: from the UI, the REST API or the CLI, never through MCP. Its key is
 its own cloud with its own access to your repositories, so the board's guard and gate do not cover what it does; its
 pull requests go through your forge's review like anyone's, and the board never merges them.
 
+## Recurring tasks
+
+Only the person makes [recurring tasks](/guides/recurring-tasks), from the UI, the REST API or the CLI. No MCP tool
+reaches them: an agent that could schedule work could make work without end. The tasks a schedule makes are ordinary
+tasks, run within the runner's limits (concurrency, daily budget and token limits), and only while the runner is on.
+
 ## GitHub security alerts
 
 [GitHub security alerts](/guides/github-alerts) are read with your own `gh` login: the board stores no GitHub token

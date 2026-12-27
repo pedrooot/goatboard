@@ -56,6 +56,26 @@ function table(tasks: any[]) {
     );
 }
 
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+/** mon, monday, 1…: a day of the week as 0 (Sunday) to 6. */
+function dayOf(s?: string): number {
+  const v = (s ?? "").toLowerCase();
+  const i = DAYS.findIndex((d) => v.startsWith(d));
+  if (i >= 0) return i;
+  if (/^[0-6]$/.test(v)) return Number(v);
+  return die("--day is a day of the week: mon, tue, wed, thu, fri, sat or sun");
+}
+function cadenceText(c: { every: string; hours?: number; day?: number; at?: string }) {
+  if (c.every === "hours") return c.hours === 1 ? "every hour" : `every ${c.hours} hours`;
+  if (c.every === "day") return `every day at ${c.at}`;
+  return `every ${DAYS[c.day ?? 0]} at ${c.at}`;
+}
+const when = (ms: number) => {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
 const HELP = `board — agent task board CLI
 
   board add <title> [-d desc] [-a assignee] [-p priority] [-t type] [--parent id] [--dep id]... [--status s]
@@ -86,6 +106,14 @@ const HELP = `board — agent task board CLI
   board github sync [owner/repo]          import GitHub's security alerts (Dependabot, code scanning, secret
                                           scanning) for the repositories set in Settings, with your gh login
 
+  recurring tasks (see docs: Recurring tasks), times in the board machine's local time:
+  board schedules                         list them, with their next run
+  board schedule add <title> --every day --at 09:00 | --every week --day mon --at 09:00 | --every hours --hours 6
+                     [-d desc] [-a assignee] [-p 0-3] [-t type] [--workdir dir] [--backlog] [--always]
+                                          {date} in the title becomes the run's date; --backlog puts the tasks in
+                                          Backlog instead of To do; --always runs even while the last task is open
+  board schedule run|pause|resume|rm <id> run now (even if the last task is open), pause, resume or delete it
+
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
 
 const { values: o, positionals } = parseArgs({
@@ -112,6 +140,12 @@ const { values: o, positionals } = parseArgs({
     since: { type: "string" },
     until: { type: "string" },
     "no-tools": { type: "boolean" },
+    every: { type: "string" },
+    at: { type: "string" },
+    day: { type: "string" },
+    hours: { type: "string" },
+    backlog: { type: "boolean" },
+    always: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -304,6 +338,63 @@ switch (cmd) {
       const r = await api("POST", `/api/tasks/${arg}/devin/handoff`, o.message ? { note: o.message } : {});
       console.log(`#${arg} handed to Devin: ${r.url ?? r.session_id}`);
     } else die("board devin sync [owner/repo] | fix <id> | send <id> [-m note]");
+    break;
+  }
+  case "schedules": {
+    const list = await api("GET", "/api/schedules");
+    if (!list.length) {
+      console.log("(no schedules)");
+      break;
+    }
+    for (const s of list)
+      console.log(
+        `#${pad(s.id, 4)}${pad(cadenceText(s.cadence), 26)}${pad(s.enabled ? `next ${when(s.next_at)}` : "paused", 23)}${s.title}${s.last_task_id ? `  (last #${s.last_task_id})` : ""}${s.last_error ? `  — ${s.last_error}` : ""}`,
+      );
+    break;
+  }
+  case "schedule": {
+    const [sub, ...rest] = args;
+    if (sub === "add") {
+      if (!rest.length) die("title required");
+      const every = o.every === "daily" ? "day" : o.every === "weekly" ? "week" : o.every;
+      const cadence =
+        every === "hours"
+          ? { every, hours: num(o.hours) }
+          : every === "week"
+            ? { every, day: dayOf(o.day), at: o.at }
+            : every === "day"
+              ? { every, at: o.at }
+              : die("--every is day, week or hours");
+      const s = await api(
+        "POST",
+        "/api/schedules",
+        {
+          title: rest.join(" "),
+          description: o.desc,
+          assignee: o.assignee,
+          priority: num(o.priority),
+          type: o.type,
+          workdir: o.workdir,
+          status: o.backlog ? "backlog" : "todo",
+          skip_if_open: !o.always,
+          cadence,
+        },
+        as,
+      );
+      console.log(`schedule #${s.id}: ${s.title}, ${cadenceText(s.cadence)}; next ${when(s.next_at)}`);
+    } else if (["run", "pause", "resume", "rm"].includes(sub) && rest[0]) {
+      const path = `/api/schedules/${rest[0]}`;
+      if (sub === "rm") {
+        await api("DELETE", path, undefined, as);
+        console.log(`deleted schedule #${rest[0]}`);
+      } else if (sub === "run") {
+        const r = await api("POST", `${path}/run`, {}, as);
+        console.log(r.task_id ? `created #${r.task_id}` : `no task: ${r.skipped}`);
+      } else {
+        const s = await api("PATCH", path, { enabled: sub === "resume" }, as);
+        console.log(`schedule #${s.id} ${s.enabled ? `resumed; next ${when(s.next_at)}` : "paused"}`);
+      }
+    } else die("board schedule add <title> --every … | run|pause|resume|rm <id>");
     break;
   }
   case "github": {

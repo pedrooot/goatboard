@@ -38,6 +38,9 @@ An event looks like this:
 | `task.lease_expired` | A claim's lease ran out. | Empty. |
 | `task.handled` | The task was marked as handled in *Needs you*. | Empty. |
 | `task.pr` | The board recorded the pull request of a top-level task's branch. | `pr_url`. |
+| `schedule.created`, `schedule.updated`, `schedule.deleted` | A [recurring task](/guides/recurring-tasks) was made, changed or deleted. | The schedule (`{ id }` when deleted). |
+| `schedule.ran` | A schedule created its task. Tied to the new task. | `schedule_id`. |
+| `schedule.skipped` | A schedule's run made no task. Tied to the open task, when that was the reason. | `schedule_id` and `reason`. |
 | `pr.feedback` | Something new on a task's pull request was posted in its thread. | `pr_url`, the numbers `failed`, `reviews` and `comments`, and `moved` and `woke` when the task moved or an agent was woken. |
 | `task.merge` | A merge was asked for, approved, done, or called off. | `merge_state`: `requested`, `approved`, `merged`, or `null` when called off or stopped. |
 | `credentials.updated` | A key for an outside service was saved in Settings or removed. Never carries the key. | `name` (`devin`) and `saved`. |

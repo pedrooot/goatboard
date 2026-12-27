@@ -126,6 +126,24 @@ A finding has `id`, `task_id`, `fingerprint`, `tool`, `kind` (`code`, `dependenc
 `last_seen`, `seen_count`, `workdir`, `closed_at` (when its task was done), `verified_at` (when a later scan no
 longer reported it) and `gone_at` (when a scan stopped reporting it while its task was open).
 
+## Recurring tasks
+
+[Recurring tasks](/guides/recurring-tasks). A schedule has `id`, `title`, `description`, `type`, `priority`,
+`assignee`, `workdir`, `status` (`todo` or `backlog`: where its tasks go), `cadence`, `enabled`, `skip_if_open`,
+`next_at` and `last_at` (milliseconds), `last_task_id`, `last_error` (why the last run made no task) and `runs`.
+
+`cadence` is one of `{ "every": "hours", "hours": 1–168 }`, `{ "every": "day", "at": "HH:MM" }` or
+`{ "every": "week", "day": 0–6, "at": "HH:MM" }` (0 is Sunday), in the board machine's local time.
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/schedules` | Every schedule. |
+| `POST` | `/api/schedules` | Create one: `title` and `cadence` are required; `description`, `type`, `priority` (0–3), `assignee`, `workdir`, `status` (default `todo`), `enabled` and `skip_if_open` (default `true`) are optional. `{date}` in the title becomes the run's date. At most 100. Returns 201. |
+| `GET` | `/api/schedules/:id` | One schedule. |
+| `PATCH` | `/api/schedules/:id` | Change any of the fields above. A new `cadence`, or `enabled` back to `true`, counts the next run from now. |
+| `DELETE` | `/api/schedules/:id` | Delete it; the tasks it made stay. Returns 204. |
+| `POST` | `/api/schedules/:id/run` | Create its task now, even if the last one is open. Answers `{ schedule, task_id }`, or `{ schedule, skipped }` with the reason when no task could be made. Returns 201. |
+
 ## Messages, inbox and events
 
 | Method | Path | |
