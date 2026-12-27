@@ -8,7 +8,8 @@ import { isRemote } from "./remote.ts";
  * Security findings: a scanner's report becomes tasks, one per finding, deduplicated by a fingerprint so that importing
  * the next scan updates what is already on the board instead of piling up copies. Four formats cover most tools: SARIF
  * (Semgrep, CodeQL, Trivy, Checkov, gitleaks, Bandit…), trufflehog's JSON lines, OCSF findings (Prowler and other
- * cloud scanners) and Nuclei's JSON lines.
+ * cloud scanners) and Nuclei's JSON lines. Two more come from services: Devin Security's findings (devin.ts) and
+ * GitHub's security alerts (github-alerts.ts).
  *
  * What a scanner writes is untrusted: it quotes the scanned code and, for secrets, the secret itself. Nothing of a secret
  * is kept (its fingerprint is an HMAC with a key that never leaves this board), code snippets, HTTP requests and
@@ -19,7 +20,7 @@ export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const
 export type Severity = (typeof SEVERITIES)[number];
 export const FINDING_KINDS = ["code", "dependency", "secret", "cloud", "web"] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
-export const FORMATS = ["sarif", "trufflehog", "ocsf", "nuclei", "devin"] as const;
+export const FORMATS = ["sarif", "trufflehog", "ocsf", "nuclei", "devin", "github"] as const;
 export type Format = (typeof FORMATS)[number];
 
 /** One finding as read from a report, before it is on the board. */
@@ -371,6 +372,132 @@ function fromDevin(items: any[]): Parsed[] {
   });
 }
 
+// ---------- GitHub's security alerts ----------
+
+/** The three kinds of alert GitHub keeps for a repository, and the tool name each gets on the board. */
+export const GITHUB_SOURCES = { dependabot: "Dependabot", code_scanning: "Code scanning", secret_scanning: "Secret scanning" } as const;
+export type GithubSource = keyof typeof GITHUB_SOURCES;
+const GITHUB_SEVERITY: Record<string, Severity> = { critical: "critical", high: "high", moderate: "medium", medium: "medium", low: "low" };
+/** Code scanning's own levels, for alerts without a security severity. */
+const CODE_LEVEL: Record<string, Severity> = { error: "high", warning: "medium", note: "low" };
+/** Resolutions that leave the secret where it was: muted, not fixed. "revoked" is the fix. */
+const SECRET_KEPT = new Set(["false_positive", "wont_fix", "used_in_tests", "pattern_deleted", "pattern_edited"]);
+/** A key of the map itself, never one it inherits ("constructor"). */
+const own = <T>(m: Record<string, T>, k: string): T | undefined => (Object.hasOwn(m, k) ? m[k] : undefined);
+const GH_REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+
+/**
+ * GitHub's alerts for one repository, as github-alerts.ts writes them: { github_alerts: { repo, dependabot,
+ * code_scanning, secret_scanning } }, each a list of alerts as GitHub's REST API gives them, or null when that kind
+ * was not read (turned off, not enabled on the repository, or not allowed). Open alerts are tasks; dismissed ones are
+ * muted; fixed, resolved and revoked ones are not reported, so their done tasks are verified. A secret's value is
+ * never asked for (hide_secret) and never read here.
+ */
+function fromGithub(doc: any): Parsed[] {
+  const repo = GH_REPO.test(str(doc.repo)) ? str(doc.repo) : "";
+  const list = (k: GithubSource) => (Array.isArray(doc[k]) ? (doc[k] as unknown[]).map(obj) : []);
+  const out: Parsed[] = [];
+  for (const a of list("dependabot")) {
+    if (!Number.isInteger(a.number) || !["open", "dismissed", "auto_dismissed"].includes(a.state)) continue;
+    const dep = obj(a.dependency);
+    const pkg = obj(dep.package);
+    const adv = obj(a.security_advisory);
+    const vuln = obj(a.security_vulnerability);
+    const name = clean(pkg.name, 120) || "a dependency";
+    const ecosystem = clean(pkg.ecosystem, 30);
+    const manifest = clean(dep.manifest_path, 260);
+    const patched = clean(obj(vuln.first_patched_version).identifier, 60);
+    const ids = [clean(adv.ghsa_id, 40), clean(adv.cve_id, 40)].filter(Boolean);
+    out.push({
+      tool: GITHUB_SOURCES.dependabot,
+      kind: "dependency",
+      rule: ids[0] || `dependabot-${a.number}`,
+      title: clean(`${name}: ${clean(adv.summary, 120) || "vulnerable version"}`, 140),
+      severity: own(GITHUB_SEVERITY, str(vuln.severity || adv.severity).toLowerCase()) ?? "medium",
+      cwe: cweOf((Array.isArray(adv.cwes) ? adv.cwes : []).map((c: any) => obj(c).cwe_id)),
+      locations: [manifest || repo].filter(Boolean),
+      detail: clean(
+        [
+          `${[`${name}${ecosystem ? ` (${ecosystem})` : ""}`, clean(vuln.vulnerable_version_range, 80)].filter(Boolean).join(" ")} is vulnerable${dep.scope === "development" ? ", as a development dependency" : ""}.`,
+          ids.length ? `Advisory: ${ids.join(", ")}.` : "",
+          clean(adv.description, 900),
+        ]
+          .filter(Boolean)
+          .join(" "),
+        1500,
+      ),
+      fix: patched ? `Upgrade ${name} to ${patched} or later.` : "No patched version yet: see the advisory for workarounds.",
+      link: safeLink(a.html_url),
+      key: `${repo}#${a.number}`,
+      scope: repo || null,
+      muted: a.state !== "open",
+    });
+  }
+  for (const a of list("code_scanning")) {
+    if (!Number.isInteger(a.number) || !["open", "dismissed"].includes(a.state)) continue;
+    const rule = obj(a.rule);
+    const tool = clean(obj(a.tool).name, 60);
+    const inst = obj(a.most_recent_instance);
+    const loc = obj(inst.location);
+    const path = clean(loc.path, 260);
+    const line = Number.isInteger(loc.start_line) ? `:${loc.start_line}` : "";
+    const id = clean(rule.id, 120) || `alert-${a.number}`;
+    out.push({
+      tool: GITHUB_SOURCES.code_scanning,
+      kind: "code",
+      rule: tool ? `${tool}/${id}` : id,
+      title: clean(rule.description || rule.name || id, 140),
+      severity:
+        own(GITHUB_SEVERITY, str(rule.security_severity_level).toLowerCase()) ?? own(CODE_LEVEL, str(rule.severity).toLowerCase()) ?? "medium",
+      cwe: cweOf(rule.tags),
+      locations: [path ? `${path}${line}` : repo].filter(Boolean),
+      detail: clean([tool && `Found by ${tool}.`, clean(obj(inst.message).text, 900)].filter(Boolean).join(" "), 1500),
+      fix: "",
+      link: safeLink(a.html_url),
+      key: `${repo}#${a.number}`,
+      scope: repo || null,
+      muted: a.state !== "open",
+    });
+  }
+  for (const a of list("secret_scanning")) {
+    if (!Number.isInteger(a.number)) continue;
+    const kept = a.state === "resolved" && SECRET_KEPT.has(str(a.resolution));
+    if (a.state !== "open" && !kept) continue;
+    const type = clean(a.secret_type_display_name || a.secret_type, 80) || "secret";
+    const where = (Array.isArray(a.locations) ? a.locations : [])
+      .slice(0, 10)
+      .map((l: any) => {
+        const f = clean(obj(l).path, 260);
+        return f && `${f}${Number.isInteger(obj(l).start_line) ? `:${obj(l).start_line}` : ""}`;
+      })
+      .filter(Boolean) as string[];
+    const active = a.validity === "active";
+    out.push({
+      tool: GITHUB_SOURCES.secret_scanning,
+      kind: "secret",
+      rule: clean(a.secret_type, 80) || "secret",
+      title: `${type} committed to the repository`,
+      severity: active || a.push_protection_bypassed === true ? "critical" : "high",
+      cwe: "CWE-798",
+      locations: where.length ? where : [repo].filter(Boolean),
+      detail: [
+        `GitHub secret scanning found a ${type}.`,
+        active ? "GitHub checked it: it still works." : a.validity === "inactive" ? "GitHub checked it: it no longer works." : "",
+        a.push_protection_bypassed === true ? "It was pushed past push protection." : "",
+        "The value is not on the board.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      fix: "Revoke or rotate the secret first: removing it from the code does not make it safe. Then take it out of the code, and mark the alert revoked on GitHub.",
+      link: safeLink(a.html_url),
+      key: `${repo}#${a.number}`,
+      scope: repo || null,
+      muted: kept,
+    });
+  }
+  return out;
+}
+
 /** Only plain web links make it into a task. */
 /** A link worth showing: http(s), printable ASCII only (no bidi tricks, no mentions), and no credentials in it. */
 function safeLink(v: unknown): string | null {
@@ -414,7 +541,10 @@ export function detectFormat(values: unknown[]): Format {
   if ("template-id" in sample || "templateID" in sample) return "nuclei";
   if ("finding_info" in sample || "class_uid" in sample) return "ocsf";
   if ("finding_id" in sample && "scan_id" in sample) return "devin";
-  throw new board.BoardError("unknown report format: expected SARIF, trufflehog JSON, OCSF JSON (Prowler), Nuclei JSON lines or Devin findings");
+  if (values.length === 1 && "github_alerts" in obj(first)) return "github";
+  throw new board.BoardError(
+    "unknown report format: expected SARIF, trufflehog JSON, OCSF JSON (Prowler), Nuclei JSON lines, Devin findings or GitHub alerts",
+  );
 }
 
 /** What a scan covered: a tool, and for some tools the part it looked at (see Parsed.scope). */
@@ -427,6 +557,14 @@ interface Scanned {
 function scannedWith(values: unknown[], format: Format): Scanned[] {
   if (format === "trufflehog" || format === "nuclei") return [{ tool: format, scope: null }];
   if (format === "devin") return [{ tool: "Devin", scope: null }];
+  if (format === "github") {
+    // only the kinds that were read: a kind GitHub would not give says nothing about its alerts
+    const doc = obj(obj(values[0]).github_alerts);
+    const repo = GH_REPO.test(str(doc.repo)) ? str(doc.repo) : null;
+    return (Object.keys(GITHUB_SOURCES) as GithubSource[])
+      .filter((k) => Array.isArray(doc[k]))
+      .map((k) => ({ tool: GITHUB_SOURCES[k], scope: repo }));
+  }
   if (format === "sarif")
     return values.flatMap((v) =>
       (Array.isArray(obj(v).runs) ? obj(v).runs : []).map((r: any) => ({ tool: clean(obj(obj(r.tool).driver).name, 60) || "SARIF", scope: null })),
@@ -451,7 +589,9 @@ export function parseReport(text: string, format?: string): Parsed[] {
           ? fromOcsf(items)
           : fmt === "devin"
             ? fromDevin(items)
-            : fromNuclei(items);
+            : fmt === "github"
+              ? fromGithub(obj(obj(values[0]).github_alerts))
+              : fromNuclei(items);
   const byKey = new Map<string, Parsed>();
   for (const p of parsed) {
     const k = `${p.tool}|${p.rule}|${p.key}`;

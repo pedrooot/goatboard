@@ -155,6 +155,15 @@ it a task: from the UI, the REST API or the CLI, never through MCP. Its key is
 its own cloud with its own access to your repositories, so the board's guard and gate do not cover what it does; its
 pull requests go through your forge's review like anyone's, and the board never merges them.
 
+## GitHub security alerts
+
+[GitHub security alerts](/guides/github-alerts) are read with your own `gh` login: the board stores no GitHub token
+for them. Only the person syncs, from the UI, the REST API or the CLI, never through MCP. A secret scanning alert's
+value is never asked for (`hide_secret=true`), and the board keeps only the fields it shows, so the value is not
+stored even if GitHub sent it. What GitHub writes in an alert is cleaned like any [scanner report](#scanner-reports),
+and links must be plain `https`. A kind of alert GitHub will not give (turned off, or not allowed) is left out of the
+import, so its earlier findings are not taken for fixed.
+
 ## GitHub and GitLab
 
 Agents never push, merge or call GitHub or GitLab. With [Pull requests](/guides/pull-requests) turned on (it is off by

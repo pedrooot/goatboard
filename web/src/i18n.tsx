@@ -144,6 +144,27 @@ const es = {
   modeNote: { symlink: "enlace simbólico", submodule: "submódulo", executable: "ejecutable" } as Record<string, string>,
   noTextChanges: "Sin cambios de contenido.",
   notifications: "Avisos",
+  ghaSection: "Alertas de seguridad de GitHub",
+  ghaSignedIn: (u: string | null) => `Se leen con tu sesión de gh${u ? ` (${u})` : ""}.`,
+  ghaNoGh: (e: string | null) => `gh no puede leerlas: ${e ?? "sin sesión"}. Ejecuta gh auth login en esta máquina.`,
+  ghaSources: "Qué alertas",
+  ghaSourceName: { dependabot: "Dependabot", code_scanning: "Code scanning", secret_scanning: "Secret scanning" } as Record<string, string>,
+  ghaSynced: (r: {
+    repo: string;
+    sources: Record<string, { ok: boolean; alerts?: number }>;
+    result?: { created: number[]; verified: number[] };
+    error?: string;
+  }) => {
+    const skipped = Object.entries(r.sources)
+      .filter(([, v]) => !v.ok)
+      .map(([k]) => k.replace("_", " "));
+    const tail = skipped.length ? ` (sin ${skipped.join(", ")})` : "";
+    return r.error
+      ? `${r.repo}: ${r.error}${tail}`
+      : `${r.repo}: ${r.result!.created.length} tareas nuevas, ${r.result!.verified.length} arreglos verificados${tail}`;
+  },
+  ghaHint:
+    "Cada alerta abierta es una tarea; las descartadas en GitHub se silencian, y cuando GitHub la da por arreglada, la tarea hecha queda verificada. El valor de un secreto nunca llega al tablero.",
   devinSection: "Devin Security",
   credApiKey: "API key",
   credOptional: "opcional",
@@ -634,6 +655,22 @@ const en: Dict = {
   modeNote: { symlink: "symlink", submodule: "submodule", executable: "executable" },
   noTextChanges: "No content changes.",
   notifications: "Notifications",
+  ghaSection: "GitHub security alerts",
+  ghaSignedIn: (u) => `Read with your gh login${u ? ` (${u})` : ""}.`,
+  ghaNoGh: (e) => `gh cannot read them: ${e ?? "not signed in"}. Run gh auth login on this machine.`,
+  ghaSources: "Which alerts",
+  ghaSourceName: { dependabot: "Dependabot", code_scanning: "Code scanning", secret_scanning: "Secret scanning" },
+  ghaSynced: (r) => {
+    const skipped = Object.entries(r.sources)
+      .filter(([, v]) => !v.ok)
+      .map(([k]) => k.replace("_", " "));
+    const tail = skipped.length ? ` (without ${skipped.join(", ")})` : "";
+    return r.error
+      ? `${r.repo}: ${r.error}${tail}`
+      : `${r.repo}: ${r.result!.created.length} new tasks, ${r.result!.verified.length} fixes verified${tail}`;
+  },
+  ghaHint:
+    "Each open alert is a task; alerts dismissed on GitHub are muted, and once GitHub sees one fixed, its done task is verified. A secret's value never reaches the board.",
   devinSection: "Devin Security",
   credApiKey: "API key",
   credOptional: "optional",

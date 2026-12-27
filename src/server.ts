@@ -15,6 +15,7 @@ import { taskDiff } from "./diff.ts";
 import * as findings from "./findings.ts";
 import { approveAsPerson } from "./gate.ts";
 import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
+import * as githubAlerts from "./github-alerts.ts";
 import { allowedHosts, hostOf, isAllowed, isRemoteHost, sessionCookie } from "./hosts.ts";
 import { handleMcp } from "./mcp.ts";
 import * as notify from "./notify.ts";
@@ -189,6 +190,16 @@ app.post("/api/tasks/:id/devin/handoff", async (c) => {
   return c.json(await devin.handOff(id(c.req.param("id")), typeof note === "string" ? note.slice(0, 4000) : undefined), 201);
 });
 app.get("/api/tasks/:id/devin", (c) => c.json(devin.listSessions(id(c.req.param("id")))));
+// GitHub's security alerts (github-alerts.ts), with the person's gh login: the person's only, like Devin
+app.get("/api/github-alerts", async (c) => c.json(await githubAlerts.state()));
+app.patch("/api/github-alerts", async (c) => {
+  githubAlerts.setSettings(await c.req.json());
+  return c.json(await githubAlerts.state());
+});
+app.post("/api/github-alerts/sync", async (c) => {
+  const { repo } = await c.req.json<{ repo?: unknown }>().catch(() => ({ repo: undefined }));
+  return c.json(await githubAlerts.syncAll(actor(c), typeof repo === "string" && repo.trim() ? repo.trim() : undefined));
+});
 app.delete("/api/devin/sessions/:sid", (c) => {
   devin.forget(c.req.param("sid"));
   return c.json({ ok: true });
@@ -347,4 +358,5 @@ serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   runner.startRunner(port);
   notify.startNotifications(`http://localhost:${port}`);
   devin.startDevin();
+  githubAlerts.startGithubAlerts();
 });

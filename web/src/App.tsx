@@ -16,6 +16,8 @@ import {
   type Engine,
   type Finding,
   type FindingMetrics,
+  type GithubAlertsState,
+  type GithubSource,
   type ImportResult,
   type InboxItem,
   type LogLine,
@@ -1137,6 +1139,12 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                 )}
                 {tab === "integrations" && (
                   <div className="set-card">
+                    <div className="set-card-title">{L.ghaSection}</div>
+                    <GithubAlertsSettings guard={guard} />
+                  </div>
+                )}
+                {tab === "integrations" && (
+                  <div className="set-card">
                     <div className="set-card-title">{L.devinSection}</div>
                     <DevinSettings guard={guard} />
                   </div>
@@ -1478,6 +1486,89 @@ function SyncButton({ guard, run, disabled }: { guard: Guard; run: () => Promise
           {line}
         </span>
       ))}
+    </div>
+  );
+}
+
+/** GitHub's security alerts: which repositories, which kinds, how often; read with the person's gh login. */
+function GithubAlertsSettings({ guard }: { guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [s, setS] = useState<GithubAlertsState | null>(null);
+  const [repo, setRepo] = useState("");
+  const [workdir, setWorkdir] = useState("");
+  useEffect(() => {
+    api.githubAlerts().then(setS, () => {});
+  }, []);
+  if (!s) return null;
+  const save = (p: Parameters<typeof api.setGithubAlerts>[0]) => guard(api.setGithubAlerts(p).then(setS));
+  const sources: GithubSource[] = ["dependabot", "code_scanning", "secret_scanning"];
+  return (
+    <div className="set-webhook">
+      <span className={s.gh.ok ? "set-hint" : "set-error"}>{s.gh.ok ? L.ghaSignedIn(s.gh.user) : L.ghaNoGh(s.gh.error)}</span>
+      <span>{L.ghaSources}</span>
+      {sources.map((k) => (
+        <label className="switch compact" key={k}>
+          <input type="checkbox" checked={s.sources[k]} onChange={(e) => save({ sources: { ...s.sources, [k]: e.target.checked } })} />
+          <span className="track" />
+          <span className="switch-text">
+            <b>{L.ghaSourceName[k]}</b>
+          </span>
+        </label>
+      ))}
+      <span>{L.devinRepos}</span>
+      {s.repos.map((r) => (
+        <div className="set-webhook-now" key={r.repo}>
+          <span className="mono">
+            {r.repo} → {r.workdir}
+          </span>
+          <button type="button" className="link-btn" onClick={() => save({ repos: s.repos.filter((x) => x.repo !== r.repo) })}>
+            {L.devinRemove}
+          </button>
+        </div>
+      ))}
+      <form
+        className="set-webhook-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!repo.trim() || !workdir.trim()) return;
+          save({ repos: [...s.repos.filter((x) => x.repo !== repo.trim()), { repo: repo.trim(), workdir: workdir.trim() }] });
+          setRepo("");
+          setWorkdir("");
+        }}
+      >
+        <input className="mono" placeholder={L.devinRepoName} value={repo} spellCheck={false} onChange={(e) => setRepo(e.target.value)} />
+        <input className="mono" placeholder={L.devinWorkdir} value={workdir} spellCheck={false} onChange={(e) => setWorkdir(e.target.value)} />
+        <button type="submit" className="btn" disabled={!repo.trim() || !workdir.trim()}>
+          {L.devinAdd}
+        </button>
+      </form>
+      <div className="set-row">
+        <span>{L.devinSyncEvery}</span>
+        <div className="seg">
+          {[0, 60, 360, 1440].map((m) => (
+            <button
+              type="button"
+              key={m}
+              aria-pressed={s.sync_minutes === m}
+              className={s.sync_minutes === m ? "on" : ""}
+              onClick={() => save({ sync_minutes: m })}
+            >
+              {L.devinSyncOptions[m]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <SyncButton
+        guard={guard}
+        disabled={!s.repos.length || !s.gh.ok}
+        run={() =>
+          api.githubAlertsSync().then((rs) => {
+            api.githubAlerts().then(setS, () => {});
+            return rs.map(L.ghaSynced);
+          })
+        }
+      />
+      <span className="set-hint">{L.ghaHint}</span>
     </div>
   );
 }

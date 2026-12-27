@@ -328,6 +328,28 @@ export interface DevinSync {
   error?: string;
 }
 
+export type GithubSource = "dependabot" | "code_scanning" | "secret_scanning";
+export interface GithubSourceResult {
+  ok: boolean;
+  alerts?: number;
+  error?: string;
+}
+export interface GithubAlertsSync {
+  repo: string;
+  at: number;
+  sources: Partial<Record<GithubSource, GithubSourceResult>>;
+  result?: { total: number; created: number[]; verified: number[]; muted: number };
+  error?: string;
+}
+export interface GithubAlertsState {
+  gh: { ok: boolean; user: string | null; error: string | null };
+  repos: { repo: string; workdir: string }[];
+  sources: Record<GithubSource, boolean>;
+  sync_minutes: number;
+  min_severity: string;
+  last_sync: Record<string, GithubAlertsSync>;
+}
+
 export const api = {
   tasks: () => req<Task[]>("GET", "/api/tasks"),
   task: (id: number) => req<TaskDetail>("GET", `/api/tasks/${id}`),
@@ -354,6 +376,10 @@ export const api = {
   removeDevinCredentials: () => req<DevinState>("DELETE", "/api/devin/credentials"),
   setDevin: (p: Partial<Omit<DevinState, "configured" | "org_id" | "sessions" | "credentials">>) => req<DevinState>("PATCH", "/api/devin", p),
   devinSync: () => req<DevinSync[]>("POST", "/api/devin/sync", {}),
+  githubAlerts: () => req<GithubAlertsState>("GET", "/api/github-alerts"),
+  setGithubAlerts: (p: Partial<Pick<GithubAlertsState, "repos" | "sources" | "sync_minutes" | "min_severity">>) =>
+    req<GithubAlertsState>("PATCH", "/api/github-alerts", p),
+  githubAlertsSync: () => req<GithubAlertsSync[]>("POST", "/api/github-alerts/sync", {}),
   devinSessions: (id: number) => req<DevinSession[]>("GET", `/api/tasks/${id}/devin`),
   devinFix: (id: number) => req<{ session_id: string }>("POST", `/api/tasks/${id}/devin/remediate`, {}),
   devinSend: (id: number) => req<{ session_id: string; url: string | null }>("POST", `/api/tasks/${id}/devin/handoff`, {}),

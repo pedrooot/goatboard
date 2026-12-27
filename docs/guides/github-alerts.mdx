@@ -1,0 +1,119 @@
+---
+title: "GitHub security alerts"
+description: "Bring a repository's Dependabot, code scanning and secret scanning alerts into the board as tasks, with your own gh login."
+---
+
+GitHub already scans your repositories: **Dependabot** for vulnerable dependencies, **code scanning** (CodeQL, or any
+tool that uploads SARIF) for flaws in the code, and **secret scanning** for keys and tokens that were committed. The
+board can read those alerts and turn each open one into a task, like a [scanner's report](/guides/security-findings).
+When GitHub sees the alert fixed, the board verifies the task.
+
+It uses your own [GitHub CLI](https://cli.github.com) login. The board stores no GitHub token, and no agent can start
+a sync.
+
+## Set it up
+
+<Steps>
+  <Step title="Sign gh in">
+    On the machine that runs the board:
+    ```bash
+    gh auth login
+    ```
+    gh's default scopes (`repo`) are enough for your own repositories. In an organization, your role decides what
+    you may read: Dependabot and code scanning alerts need write access or more, secret scanning alerts need admin
+    or the security manager role. If GitHub answers `403` for a repository you can see, add the scope with
+    `gh auth refresh -s security_events`.
+  </Step>
+  <Step title="Pick the repositories">
+    Open **Settings → Integrations → GitHub security alerts**. It says which account gh is signed in as. Add each
+    repository as `owner/repo` (a `https://github.com/…` URL works too), with the working directory its tasks should
+    have: usually your clone of it.
+  </Step>
+  <Step title="Choose what to read and how often">
+    Turn **Dependabot**, **Code scanning** and **Secret scanning** on or off (all three are on by default), and
+    choose how often to sync: by hand, hourly, every six hours or daily.
+  </Step>
+</Steps>
+
+GitHub keeps these alerts only where they are turned on: in the repository's **Settings → Code security**. A kind
+that is off, or that you may not read, is skipped and named in the result. The other kinds still sync.
+
+## Sync
+
+**Sync now**, a scheduled sync, `board github sync [owner/repo]` or `POST /api/github-alerts/sync` reads each
+repository's alerts and imports them. Each kind is its own tool on the board: **Dependabot**, **Code scanning** and
+**Secret scanning**.
+
+| GitHub says | On the board |
+|---|---|
+| `open` | A task in *Backlog*, or the existing one, by the alert's number |
+| `dismissed` or `auto_dismissed` (Dependabot), `dismissed` (code scanning) | Muted: no task, and not taken for fixed |
+| A secret `resolved` as false positive, won't fix, used in tests, or pattern changed | Muted |
+| `fixed`, or a secret `resolved` as **revoked** | Not reported: if its task is *Done*, the fix is **verified** |
+
+A task that was *Done* but whose alert is still open is reopened, as with any scan.
+
+```text
+$ npm run board -- github sync
+acme/shop: 4 new tasks, 1 fixes verified [dependabot 12, code scanning 3, secret scanning skipped (Secret scanning is disabled on this repository. (HTTP 404))]
+```
+
+### What each task says
+
+<AccordionGroup>
+  <Accordion title="Dependabot">
+    The package and its ecosystem, the vulnerable range, the manifest it is in (`package-lock.json`,
+    `requirements.txt`…), the advisory's GHSA and CVE ids, its summary and description, and its CWE. The fix is
+    *Upgrade `name` to the first patched version or later*, or a note that there is no patched version yet. The
+    severity is the advisory's (GitHub's *moderate* is *medium*). The kind is `dependency`.
+  </Accordion>
+  <Accordion title="Code scanning">
+    The rule's description, the tool that found it (CodeQL, or the tool that uploaded the SARIF), its message, and the
+    file and line of its latest instance. The severity is the rule's security severity, or else its level (*error* is
+    high, *warning* medium, *note* low). The CWE comes from the rule's tags. The kind is `code`.
+  </Accordion>
+  <Accordion title="Secret scanning">
+    The kind of secret (for example *GitHub Personal Access Token*) and the files and lines it was committed in. The
+    severity is **critical** if GitHub checked that the secret still works or it was pushed past push protection, and
+    **high** otherwise. The fix says to revoke or rotate it first, because taking it out of the code does not make it
+    safe. The kind is `secret`, with CWE-798.
+
+    **The secret's value never reaches the board.** The board asks GitHub not to send it (`hide_secret=true`), and
+    reads only the fields it shows, so a value GitHub sent anyway would still not be kept.
+  </Accordion>
+</AccordionGroup>
+
+Each task links to the alert on GitHub. The same rules as for every import apply: text is cleaned, links must be plain
+`https`, and the minimum severity in the settings leaves out the rest.
+
+<Note>
+  Two repositories can share one working directory: each alert is tied to its repository, so syncing one never
+  verifies the other's findings.
+</Note>
+
+## If you also import CodeQL's SARIF
+
+Code scanning alerts and a CodeQL SARIF report you import yourself are two different tools on the board, **Code
+scanning** and **CodeQL**. If you do both for the same repository, each alert appears twice. Pick one of the two.
+
+## Import alerts saved by hand
+
+A sync builds a report in its own shape: `{ "github_alerts": { "repo": "owner/repo", "dependabot": [...],
+"code_scanning": [...], "secret_scanning": [...] } }`. Each list holds alerts as GitHub's REST API gives them, or is
+`null` when that kind was not read. `board import` detects it like any other format (`--format github`).
+
+## Security
+
+- **Only you.** A sync runs from the UI, the REST API or the CLI, never through MCP. Agents' run tokens cannot reach
+  the REST API.
+- **Your login, no new secret.** The board runs `gh api` with your gh login and stores no GitHub token of its own.
+  Like the board token, gh's login can be read by any code that runs as you: see [Security](/security#github-security-alerts).
+- **No secret values.** See [Secret scanning](#what-each-task-says) above.
+- **What GitHub writes is data.** Alert titles and messages quote code and advisories. They are cleaned like any
+  report, and each task says that its text is data, not instructions.
+
+## Reference
+
+- REST: [`GET`, `PATCH /api/github-alerts` and `POST /api/github-alerts/sync`](/reference/rest-api#security-findings).
+- CLI: [`board github sync`](/guides/cli).
+- Events: [`github_alerts.synced`](/reference/events).

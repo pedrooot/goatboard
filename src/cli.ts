@@ -72,7 +72,7 @@ const HELP = `board — agent task board CLI
 
   security findings (see docs: Security findings):
   board import <report> [--workdir dir] [--format f] [--todo] [--min-severity s] [--limit n]
-                                          a scanner's report as tasks. formats: sarif trufflehog ocsf nuclei
+                                          a scanner's report as tasks. formats: sarif trufflehog ocsf nuclei devin github
                                           (detected when left out); --workdir defaults to the current folder
   board findings [--state open,fixed,dismissed] [--severity critical,high]
   board dismiss <id> -m <reason>          a false positive or an accepted risk; later scans leave it alone
@@ -83,6 +83,8 @@ const HELP = `board — agent task board CLI
   board devin sync [owner/repo]           import Devin Security's findings for the repositories set in Settings
   board devin fix <id>                    ask Devin to fix the finding it reported in task <id> (uses Devin credits)
   board devin send <id> [-m note]         hand task <id> to a new Devin session (uses Devin credits)
+  board github sync [owner/repo]          import GitHub's security alerts (Dependabot, code scanning, secret
+                                          scanning) for the repositories set in Settings, with your gh login
 
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
 
@@ -245,7 +247,9 @@ switch (cmd) {
     const rows = await api("GET", `/api/findings?${q}`);
     if (!rows.length) console.log("(no findings)");
     for (const f of rows)
-      console.log(`${pad(`#${f.task_id}`, 6)}${pad(f.severity, 9)}${pad(f.state, 10)}${pad(f.kind, 11)}${pad(f.tool, 12)}${f.title}`);
+      console.log(
+        `${pad(`#${f.task_id}`, 6)}${pad(f.severity, 9)}${pad(f.state, 10)}${pad(f.kind, 11)}${pad(f.tool.length > 15 ? `${f.tool.slice(0, 14)}…` : f.tool, 16)}${f.title}`,
+      );
     break;
   }
   case "dismiss": {
@@ -300,6 +304,21 @@ switch (cmd) {
       const r = await api("POST", `/api/tasks/${arg}/devin/handoff`, o.message ? { note: o.message } : {});
       console.log(`#${arg} handed to Devin: ${r.url ?? r.session_id}`);
     } else die("board devin sync [owner/repo] | fix <id> | send <id> [-m note]");
+    break;
+  }
+  case "github": {
+    const [sub, arg] = args;
+    if (sub !== "sync") die("board github sync [owner/repo]");
+    const sources = (r: { sources: Record<string, { ok: boolean; alerts?: number; error?: string }> }) =>
+      Object.entries(r.sources)
+        .map(([k, v]) => `${k.replace("_", " ")} ${v.ok ? v.alerts : `skipped (${v.error})`}`)
+        .join(", ");
+    for (const r of await api("POST", "/api/github-alerts/sync", arg ? { repo: arg } : {}))
+      console.log(
+        r.error
+          ? `${r.repo}: ${r.error}${Object.keys(r.sources).length ? ` [${sources(r)}]` : ""}`
+          : `${r.repo}: ${r.result.created.length} new tasks, ${r.result.verified.length} fixes verified [${sources(r)}]`,
+      );
     break;
   }
   case "url": {
