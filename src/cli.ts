@@ -102,6 +102,7 @@ const HELP = `board — agent task board CLI
                                           a scanner's report as tasks. formats: sarif trufflehog ocsf nuclei devin github
                                           (detected when left out); --workdir defaults to the current folder
   board findings [--state open,fixed,dismissed] [--severity critical,high]
+  board findings --csv [-o findings.csv] [--delimiter comma|semicolon|tab] [--min-severity s] [--workdir dir] [-l label]...
   board dismiss <id> -m <reason>          a false positive or an accepted risk; later scans leave it alone
   board restore <id>                      undo a dismissal
   board metrics                           open findings by severity, time to fix, overdue ones
@@ -177,6 +178,8 @@ const { values: o, positionals } = parseArgs({
     always: { type: "boolean" },
     report: { type: "boolean" },
     period: { type: "string" },
+    csv: { type: "boolean" },
+    delimiter: { type: "string" },
     template: { type: "string" },
     label: { type: "string", short: "l", multiple: true },
     labels: { type: "string" },
@@ -321,6 +324,25 @@ switch (cmd) {
     const q = new URLSearchParams();
     if (o.state) q.set("state", o.state);
     if (o.severity) q.set("severity", o.severity);
+    if (o.csv || o.output?.endsWith(".csv")) {
+      if (o.severity) die("--csv takes --min-severity, not --severity");
+      if (o.delimiter) q.set("delimiter", o.delimiter);
+      if (o["min-severity"]) q.set("min_severity", o["min-severity"]);
+      if (o.workdir) q.set("workdir", resolve(o.workdir));
+      if (o.label?.length) q.set("label", o.label.join(","));
+      const res = await fetch(`${BASE}/api/findings/csv?${q}`, { headers: { authorization: `Bearer ${TOKEN}` } }).catch(() =>
+        die(`cannot reach ${BASE} — is the server running?`),
+      );
+      if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
+      const body = Buffer.from(await res.arrayBuffer());
+      if (!o.output) {
+        process.stdout.write(body);
+        break;
+      }
+      writeFileSync(o.output, body);
+      console.log(`wrote ${o.output}`);
+      break;
+    }
     const rows = await api("GET", `/api/findings?${q}`);
     if (!rows.length) console.log("(no findings)");
     for (const f of rows)

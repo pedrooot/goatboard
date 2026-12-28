@@ -33,6 +33,7 @@ applies to what was found, fixed and dismissed.
 | **HTML** | The same design in one self-contained file: styles inline, nothing loaded from elsewhere, and a print style, so a browser's *Print* gives a copy close to the PDF. |
 | **Markdown** | Pasting into a pull request, a wiki or a ticket. |
 | **JSON** | Your own tools: the same data, from the API or the CLI. |
+| **CSV** | A spreadsheet or another tracker. It is not the report but every finding, one per row, with no period: see [Export to CSV](/guides/security-findings#export-to-csv). |
 
 The PDF is written by the board itself (`src/pdf.ts`), with no library and no browser: text in Helvetica, which
 every PDF reader has, and Courier for paths. Spanish and other Western European text comes out as written; characters outside that set

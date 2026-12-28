@@ -210,3 +210,38 @@ Suppressed SARIF results and checks that passed are not imported.
 To show where you stand to someone who does not use the board, export the [security report](/guides/security-report)
 from the *Security* view: open findings by severity and SLA, what was fixed and verified in a period, the mean time to
 fix and every dismissal with its reason, as PDF, HTML or Markdown.
+
+## Export to CSV
+
+For Excel, Google Sheets or another tracker, export the findings themselves: one row per finding, whatever its
+state. In the *Security* view, open **Export report** and pick **CSV**, then which findings (open, fixed, verified,
+dismissed), the lowest severity and the separator. From the terminal:
+
+```bash
+goatboard findings --csv -o findings.csv
+goatboard findings --csv --state open --min-severity high -l customer-x --delimiter semicolon > open.csv
+```
+
+`--workdir` keeps that folder and those under it, and `-l` (repeatable) the findings whose task has every label given.
+The API is `GET /api/findings/csv`, with the same filters. See the [REST API](/reference/rest-api#security-findings).
+
+| Column | |
+|---|---|
+| `task_id`, `title`, `task_status` | The finding's task. |
+| `state` | `open`, `fixed`, `verified` or `dismissed`. |
+| `severity`, `kind`, `tool`, `rule`, `cwe`, `location`, `workdir` | What the scanner reported, and where. |
+| `labels` | The task's [labels](/concepts/tasks#labels), separated by spaces. |
+| `first_seen`, `last_seen`, `times_seen` | When scans reported it, as `YYYY-MM-DD HH:MM` in the board's local time, and how many times. |
+| `days_open`, `sla_days`, `due`, `days_overdue` | For open findings: its age, its severity's [SLA](/guides/audit-and-metrics#your-own-slas), the day it is due and how many days late it is. |
+| `closed_at`, `days_to_fix`, `verified_at` | When its task was done, how long the fix took and when a later scan verified it. |
+| `dismissed_reason`, `dismissed_by` | Why it was dismissed, and by whom. |
+
+The file is UTF-8 with a byte order mark and Windows line endings, so Excel reads accents right. If Excel puts every
+row in one column (Excel in Spanish, French or German expects semicolons), choose **Semicolon**, or
+`--delimiter semicolon`; `tab` is there too.
+
+<Note>
+  Titles, rules and locations come from scanners, so the board does not trust them. A cell that a spreadsheet would read
+  as a formula (starting with `=`, `+`, `-`, `@`, a tab or a carriage return) gets a leading `'`, so opening the file
+  never runs a formula. Cells with the separator, quotes or line breaks are quoted.
+</Note>

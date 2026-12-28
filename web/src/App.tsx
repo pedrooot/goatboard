@@ -4709,11 +4709,19 @@ function SecurityStats({ tick, onOpen }: { tick: number; onOpen: (id: number) =>
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Exports the security report (GET /api/findings/report) as PDF, HTML or Markdown, for a period. */
+const FINDING_STATES = ["open", "fixed", "verified", "dismissed"] as const;
+type FindingState = (typeof FINDING_STATES)[number];
+
 function ReportDialog({ onClose }: { onClose: () => void }) {
   const { t: L, lang } = usePrefs();
   const today = isoDay(new Date());
   const daysAgo = (n: number) => isoDay(new Date(Date.now() - n * 86_400_000));
-  const [format, setFormat] = useState<"pdf" | "html" | "md">("pdf");
+  const [format, setFormat] = useState<"pdf" | "html" | "md" | "csv">("pdf");
+  const [states, setStates] = useState<FindingState[]>(["open", "fixed", "verified", "dismissed"]);
+  const [delimiter, setDelimiter] = useState<"comma" | "semicolon">(() =>
+    localStorage.getItem("csvDelimiter") === "semicolon" ? "semicolon" : "comma",
+  );
+  const csv = format === "csv";
   const [since, setSince] = useState(daysAgo(30));
   const [until, setUntil] = useState(today);
   const [min, setMin] = useState<Severity>("info");
@@ -4732,6 +4740,19 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError("");
     try {
+      if (csv) {
+        localStorage.setItem("csvDelimiter", delimiter);
+        const { blob, name } = await api.findingsCsv({ state: states.join(","), min_severity: min, delimiter });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        onClose();
+        setBusy(false);
+        return;
+      }
       if (keep) {
         // kept on the board, then downloaded from there
         const r = await api.saveReport({ format, since, until, min_severity: min, lang });
@@ -4764,40 +4785,74 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
             {Icon.close}
           </button>
         </div>
-        <p className="hint report-hint">{L.reportHint}</p>
+        <p className="hint report-hint">{csv ? L.csvHint : L.reportHint}</p>
         <div className="field">
           <span className="label">{L.reportFormat}</span>
           <div className="seg">
-            {(["pdf", "html", "md"] as const).map((f) => (
+            {(["pdf", "html", "md", "csv"] as const).map((f) => (
               <button type="button" key={f} className={format === f ? "on" : ""} onClick={() => setFormat(f)}>
                 {f === "md" ? "Markdown" : f.toUpperCase()}
               </button>
             ))}
           </div>
         </div>
-        <div className="field">
-          <span className="label">{L.reportPeriod}</span>
-          <div className="seg">
-            {[7, 30, 90, 365].map((n) => (
-              <button
-                type="button"
-                key={n}
-                className={since === daysAgo(n) && until === today ? "on" : ""}
-                onClick={() => {
-                  setSince(daysAgo(n));
-                  setUntil(today);
-                }}
-              >
-                {L.lastNDays(n)}
-              </button>
-            ))}
+        {csv ? (
+          <>
+            <div className="field">
+              <span className="label">{L.csvStates}</span>
+              <div className="seg multi">
+                {FINDING_STATES.map((s) => (
+                  <button
+                    type="button"
+                    key={s}
+                    aria-pressed={states.includes(s)}
+                    className={states.includes(s) ? "on" : ""}
+                    onClick={() =>
+                      setStates(states.includes(s) ? states.filter((x) => x !== s) : FINDING_STATES.filter((x) => x === s || states.includes(x)))
+                    }
+                  >
+                    {L.findingState[s]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <span className="label">{L.csvDelimiter}</span>
+              <div className="seg">
+                {(["comma", "semicolon"] as const).map((d) => (
+                  <button type="button" key={d} className={delimiter === d ? "on" : ""} onClick={() => setDelimiter(d)}>
+                    {L.csvDelimiterName[d]}
+                  </button>
+                ))}
+              </div>
+              <span className="hint">{L.csvDelimiterHint}</span>
+            </div>
+          </>
+        ) : (
+          <div className="field">
+            <span className="label">{L.reportPeriod}</span>
+            <div className="seg">
+              {[7, 30, 90, 365].map((n) => (
+                <button
+                  type="button"
+                  key={n}
+                  className={since === daysAgo(n) && until === today ? "on" : ""}
+                  onClick={() => {
+                    setSince(daysAgo(n));
+                    setUntil(today);
+                  }}
+                >
+                  {L.lastNDays(n)}
+                </button>
+              ))}
+            </div>
+            <span className="report-dates">
+              <input type="date" value={since} max={until} onChange={(e) => setSince(e.target.value)} aria-label={L.reportFrom} />
+              <span className="muted">–</span>
+              <input type="date" value={until} min={since} max={today} onChange={(e) => setUntil(e.target.value)} aria-label={L.reportTo} />
+            </span>
           </div>
-          <span className="report-dates">
-            <input type="date" value={since} max={until} onChange={(e) => setSince(e.target.value)} aria-label={L.reportFrom} />
-            <span className="muted">–</span>
-            <input type="date" value={until} min={since} max={today} onChange={(e) => setUntil(e.target.value)} aria-label={L.reportTo} />
-          </span>
-        </div>
+        )}
         <div className="field">
           <span className="label">{L.reportMinSeverity}</span>
           <div className="seg">
@@ -4808,20 +4863,22 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         </div>
-        <label className="check">
-          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-          <span>
-            {L.keepReport}
-            <span className="hint">{L.keepReportHint}</span>
-          </span>
-        </label>
+        {!csv && (
+          <label className="check">
+            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            <span>
+              {L.keepReport}
+              <span className="hint">{L.keepReportHint}</span>
+            </span>
+          </label>
+        )}
         {error && <p className="form-error">{error}</p>}
         <div className="modal-foot">
           <span className="grow" />
           <button type="button" className="btn ghost" onClick={onClose}>
             {L.cancel}
           </button>
-          <button type="submit" className="btn primary" disabled={busy || !since || !until}>
+          <button type="submit" className="btn primary" disabled={busy || (csv ? !states.length : !since || !until)}>
             {L.download}
           </button>
         </div>

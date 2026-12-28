@@ -501,6 +501,13 @@ export const api = {
     const name = res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ?? `security-report.${q.format}`;
     return { blob: await res.blob(), name };
   },
+  /** every finding as CSV (GET /api/findings/csv) */
+  findingsCsv: async (q: { state: string; min_severity: Severity; delimiter: "comma" | "semicolon" | "tab" }) => {
+    const res = await fetch(`/api/findings/csv?${new URLSearchParams(q)}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
+    const name = res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ?? "findings.csv";
+    return { blob: await res.blob(), name };
+  },
   securityApprove: (id: number) => req<Task>("POST", `/api/tasks/${id}/security-approval`, {}),
   restore: (id: number) => req<Finding>("DELETE", `/api/tasks/${id}/dismiss`),
 };

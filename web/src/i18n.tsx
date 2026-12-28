@@ -121,6 +121,16 @@ const es = {
   keepReport: "Guardarlo también en el tablero",
   keepReportHint: "Queda en la lista de informes guardados para descargarlo más tarde.",
   importLabelsHint: "Las tareas nuevas las llevan, y las que ya estaban en el tablero las ganan.",
+  csvHint:
+    "Cada hallazgo en una fila, con su estado, severidad, SLA, fechas, etiquetas y motivo de descarte: para Excel, Google Sheets o tu propio gestor.",
+  csvStates: "Hallazgos",
+  findingState: { open: "Abiertos", fixed: "Arreglados", verified: "Verificados", dismissed: "Descartados" } as Record<
+    "open" | "fixed" | "verified" | "dismissed",
+    string
+  >,
+  csvDelimiter: "Separador",
+  csvDelimiterName: { comma: "Coma", semicolon: "Punto y coma" } as Record<"comma" | "semicolon", string>,
+  csvDelimiterHint: "Punto y coma si Excel lo abre todo en una sola columna, como pasa con Excel en español.",
   exportReport: "Exportar informe",
   reportHint:
     "Hallazgos abiertos por severidad y SLA, arreglados y verificados en el periodo, tiempo medio hasta arreglar y descartes con su motivo.",
@@ -733,6 +743,13 @@ const en: Dict = {
   keepReport: "Also keep it on the board",
   keepReportHint: "It stays in the list of saved reports, to download later.",
   importLabelsHint: "New tasks get them, and tasks already on the board gain them.",
+  csvHint:
+    "Every finding on its own row, with its state, severity, SLA, dates, labels and dismissal reason: for Excel, Google Sheets or your own tracker.",
+  csvStates: "Findings",
+  findingState: { open: "Open", fixed: "Fixed", verified: "Verified", dismissed: "Dismissed" },
+  csvDelimiter: "Separator",
+  csvDelimiterName: { comma: "Comma", semicolon: "Semicolon" },
+  csvDelimiterHint: "Semicolon if Excel puts everything in one column, as Excel does in many European languages.",
   exportReport: "Export report",
   reportHint: "Open findings by severity and SLA, what was fixed and verified in the period, the mean time to fix, and dismissals with their reason.",
   reportFormat: "Format",

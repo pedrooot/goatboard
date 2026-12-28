@@ -13,6 +13,7 @@ import * as board from "./db.ts";
 import * as devin from "./devin.ts";
 import { taskDiff } from "./diff.ts";
 import * as findings from "./findings.ts";
+import * as findingsCsv from "./findings-csv.ts";
 import { approveAsPerson } from "./gate.ts";
 import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
 import * as githubAlerts from "./github-alerts.ts";
@@ -251,6 +252,16 @@ app.get("/api/findings/report", (c) => {
     "content-type": out.type,
     // a download, never rendered as the board's own page
     "content-disposition": `${c.req.query("inline") === "1" && format !== "html" ? "inline" : "attachment"}; filename="${out.filename}"`,
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+  });
+});
+// every finding as CSV (findings-csv.ts), for a spreadsheet or another tracker
+app.get("/api/findings/csv", (c) => {
+  const out = findingsCsv.findingsCsv(findingsCsv.parseCsvOptions(c.req.query()));
+  return c.body(out.body, 200, {
+    "content-type": "text/csv; charset=utf-8",
+    "content-disposition": `attachment; filename="${out.filename}"`,
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   });

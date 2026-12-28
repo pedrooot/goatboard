@@ -43,6 +43,7 @@ src/
 ├── gate.ts        # Security gate: sensitive files, two keys from two reviewers
 ├── audit.ts       # Audit log export (JSONL), redacted
 ├── report.ts      # The security report for a period: data, Markdown, HTML and PDF; saved reports in reports/
+├── findings-csv.ts # Findings as CSV for spreadsheets, with formula injection neutralized
 ├── pdf.ts         # A dependency-free PDF writer (Helvetica, Courier, WinAnsi, bars, tables, page breaks) for report.ts
 ├── notify.ts      # Notifications: what needs the person, live `notification` events, the webhook
 ├── gitlab.ts      # GitLab merge requests through glab api, for github.ts; GitLab CI files
