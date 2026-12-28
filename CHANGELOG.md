@@ -7,6 +7,17 @@ change the API, the MCP tools or agent files.
 From 0.2.0 on, release-please writes each entry from the commit messages
 (see CONTRIBUTING.md, "Releases").
 
+## [0.4.0](https://github.com/pedrooot/goatboard/compare/v0.3.1...v0.4.0) (2026-12-28)
+
+
+### Features
+
+* **findings:** export findings to CSV ([#97](https://github.com/pedrooot/goatboard/issues/97)) ([3eb65ef](https://github.com/pedrooot/goatboard/commit/3eb65ef54c5ebbcf92a8e045ecb94e523cd0bef6))
+* **findings:** task labels and a security report ([#94](https://github.com/pedrooot/goatboard/issues/94)) ([cc92373](https://github.com/pedrooot/goatboard/commit/cc92373f7e89cd891d95d9ba428b993925e0e398))
+* **report:** redesign the PDF and HTML report ([#95](https://github.com/pedrooot/goatboard/issues/95)) ([95dcc3c](https://github.com/pedrooot/goatboard/commit/95dcc3c6280a9572cb39addbf365f48c4bf115ef))
+* **security:** SLAs, report schedules, label views ([#96](https://github.com/pedrooot/goatboard/issues/96)) ([367b388](https://github.com/pedrooot/goatboard/commit/367b38818f598cabf51b6d886b03db31e13342ff))
+* **templates:** add task templates ([#92](https://github.com/pedrooot/goatboard/issues/92)) ([0eeae36](https://github.com/pedrooot/goatboard/commit/0eeae36731a5bff01fac92b4c79c9c430cfdd60f))
+
 ## [0.3.1](https://github.com/pedrooot/goatboard/compare/v0.3.0...v0.3.1) (2026-12-28)
 
 
