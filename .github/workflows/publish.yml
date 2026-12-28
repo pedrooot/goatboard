@@ -50,6 +50,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
+          # a publishing job must not restore anything another run could have written
+          package-manager-cache: false
       - name: Decide whether to publish
         id: decide
         run: |
