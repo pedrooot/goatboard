@@ -352,6 +352,18 @@ export interface GithubAlertsState {
   last_sync: Record<string, GithubAlertsSync>;
 }
 
+export interface Template {
+  id: number;
+  name: string;
+  title: string;
+  description: string;
+  type: TaskType;
+  priority: number;
+  assignee: string | null;
+  workdir: string | null;
+}
+export type TemplateInput = Partial<Omit<Template, "id">>;
+
 export type Cadence = { every: "hours"; hours: number } | { every: "day"; at: string } | { every: "week"; day: number; at: string };
 export interface Schedule {
   id: number;
@@ -399,6 +411,10 @@ export const api = {
   removeDevinCredentials: () => req<DevinState>("DELETE", "/api/devin/credentials"),
   setDevin: (p: Partial<Omit<DevinState, "configured" | "org_id" | "sessions" | "credentials">>) => req<DevinState>("PATCH", "/api/devin", p),
   devinSync: () => req<DevinSync[]>("POST", "/api/devin/sync", {}),
+  templates: () => req<Template[]>("GET", "/api/templates"),
+  createTemplate: (p: TemplateInput) => req<Template>("POST", "/api/templates", p),
+  updateTemplate: (id: number, p: TemplateInput) => req<Template>("PATCH", `/api/templates/${id}`, p),
+  deleteTemplate: (id: number) => req<null>("DELETE", `/api/templates/${id}`),
   schedules: () => req<Schedule[]>("GET", "/api/schedules"),
   createSchedule: (p: ScheduleInput) => req<Schedule>("POST", "/api/schedules", p),
   updateSchedule: (id: number, p: ScheduleInput) => req<Schedule>("PATCH", `/api/schedules/${id}`, p),

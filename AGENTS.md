@@ -47,6 +47,8 @@ src/
 ├── remote.ts      # ssh:// workdirs: BOARD_SSH_HOSTS, the board's clone of each (.mirrors/)
 ├── devin.ts       # Devin Security: findings sync, remediate, hand-off sessions (the person only)
 ├── diff.ts        # A task's changes for the panel: the branch's diff, with the board's own safe git
+├── templates.ts   # Task templates: the examples a board starts with, a task from a template
+├── schedules.ts   # Recurring tasks: cadences in local time, a task from the schedule on time
 ├── cli.ts         # `board` CLI over the REST API
 ├── main.ts        # `goatboard` command of the npm package: the server, or a CLI command
 ├── paths.ts       # The board's home: checkout, ~/.goatboard (installed) or BOARD_HOME

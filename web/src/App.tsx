@@ -37,6 +37,7 @@ import {
   type TaskDetail,
   type TaskDiff,
   type TaskType,
+  type Template,
   TOKEN_ENGINES,
 } from "./api.ts";
 import { ENGINE_ICONS, ENGINE_NAMES } from "./engineIcons.tsx";
@@ -200,6 +201,7 @@ const Icon = {
   ),
   chevron: svg(12, <path d="M5 6.5l3 3 3-3" {...stroke} strokeWidth={1.6} />),
   refresh: svg(14, <path d="M12.8 6.5A5 5 0 1 0 13 9.5M13 3v3.5H9.5" {...stroke} />),
+  template: svg(15, <path d="M4.5 2.5h7v11h-7zM6.5 5.5h3M6.5 8h3M6.5 10.5h2" {...stroke} />),
   clock: svg(15, <path d="M8 2.2a5.8 5.8 0 100 11.6A5.8 5.8 0 008 2.2zM8 4.8V8l2.2 1.4" {...stroke} />),
   sun: svg(
     14,
@@ -1066,11 +1068,12 @@ function EngineTokens({ r }: { r: RunnerState }) {
 }
 
 /** Everything you set once and rarely touch: language, theme and the runner's limits. */
-type SettingsTab = "general" | "agents" | "schedules" | "git" | "security" | "notifications" | "integrations";
-const SETTINGS_TABS: SettingsTab[] = ["general", "agents", "schedules", "git", "security", "notifications", "integrations"];
+type SettingsTab = "general" | "agents" | "templates" | "schedules" | "git" | "security" | "notifications" | "integrations";
+const SETTINGS_TABS: SettingsTab[] = ["general", "agents", "templates", "schedules", "git", "security", "notifications", "integrations"];
 const SETTINGS_ICONS: Record<SettingsTab, ReactNode> = {
   general: Icon.gear,
   agents: Icon.bolt,
+  templates: Icon.template,
   schedules: Icon.clock,
   git: Icon.branch,
   security: Icon.shield,
@@ -1134,6 +1137,7 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
               <div className="settings-body">
                 {tab === "general" && <GeneralSettings />}
                 {tab === "agents" && (r ? <AgentSettings r={r} guard={guard} /> : null)}
+                {tab === "templates" && <TemplateSettings guard={guard} />}
                 {tab === "schedules" && <ScheduleSettings guard={guard} />}
                 {tab === "git" && (r ? <GitSettings r={r} guard={guard} /> : null)}
                 {tab === "security" && (r ? <SecuritySettings r={r} guard={guard} /> : null)}
@@ -1507,6 +1511,148 @@ function SyncButton({ guard, run, disabled }: { guard: Guard; run: () => Promise
   );
 }
 
+/** Task templates: named starting points the New task dialog and recurring tasks fill themselves from. */
+function TemplateSettings({ guard }: { guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [list, setList] = useState<Template[] | null>(null);
+  const [agents, setAgents] = useState<string[]>([]);
+  const blank = { name: "", title: "", description: "", type: "task" as TaskType, priority: 0, assignee: "", workdir: "" };
+  const [f, setF] = useState(blank);
+  const [editing, setEditing] = useState<number | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const load = () => api.templates().then(setList, () => {});
+  useEffect(() => {
+    api.templates().then(setList, () => {});
+    api.agents().then(
+      (a) => setAgents(a.filter((x) => x.configured && x.enabled !== false).map((x) => x.name)),
+      () => {},
+    );
+  }, []);
+  if (!list) return null;
+  const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
+  const reset = () => {
+    setF(blank);
+    setEditing(null);
+  };
+  return (
+    <>
+      <div className="set-card" ref={formRef}>
+        <div className="set-card-title">{editing ? L.tplEdit(f.name) : L.tplNew}</div>
+        <form
+          className="sch-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!f.name.trim()) return;
+            const body = { ...f, assignee: f.assignee || null, workdir: f.workdir.trim() || null };
+            guard((editing ? api.updateTemplate(editing, body) : api.createTemplate(body)).then(() => (reset(), load())));
+          }}
+        >
+          <div className="sch-when">
+            <input className="grow-input" placeholder={L.tplName} value={f.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} />
+            <input className="grow-input" placeholder={L.tplTitle} value={f.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
+          </div>
+          <textarea
+            className="mono"
+            placeholder={L.tplDescription}
+            rows={9}
+            value={f.description}
+            onChange={(e) => set({ description: e.target.value })}
+          />
+          <div className="sch-when">
+            <select value={f.type} aria-label={L.tplType} onChange={(e) => set({ type: e.target.value as TaskType })}>
+              {TASK_TYPES.map((ty) => (
+                <option key={ty} value={ty}>
+                  {L.taskType[ty]}
+                </option>
+              ))}
+            </select>
+            <select value={f.priority} aria-label={L.tplPriority} onChange={(e) => set({ priority: Number(e.target.value) })}>
+              {[0, 1, 2, 3].map((p) => (
+                <option key={p} value={p}>
+                  {L.priorityOpt(p)}
+                </option>
+              ))}
+            </select>
+            <select value={f.assignee} aria-label={L.schAssignee} onChange={(e) => set({ assignee: e.target.value })}>
+              <option value="">{L.plannerDecides}</option>
+              {agents.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+            <input
+              className="mono grow-input"
+              placeholder={L.devinWorkdir}
+              value={f.workdir}
+              spellCheck={false}
+              onChange={(e) => set({ workdir: e.target.value })}
+            />
+          </div>
+          <div className="sch-when">
+            <button type="submit" className="btn primary" disabled={!f.name.trim()}>
+              {editing ? L.tplSave : L.tplAdd}
+            </button>
+            {editing && (
+              <button type="button" className="btn ghost" onClick={reset}>
+                {L.cancel}
+              </button>
+            )}
+          </div>
+          <span className="set-hint">{L.tplHint}</span>
+        </form>
+      </div>
+      {list.length > 0 && (
+        <div className="set-card">
+          <div className="set-card-title">{L.tplList}</div>
+          {list.map((t) => (
+            <div className="sch-item" key={t.id}>
+              <div className="sch-item-main">
+                <b>{t.name}</b>
+                <span className="set-hint">
+                  {L.taskType[t.type]} · {L.priorityOpt(t.priority)}
+                  {t.assignee ? ` · ${t.assignee}` : ""}
+                  {t.title.trim() ? ` · “${t.title.trim()}”` : ""}
+                </span>
+              </div>
+              <div className="sch-item-actions">
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setEditing(t.id);
+                    formRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+                    setF({
+                      name: t.name,
+                      title: t.title,
+                      description: t.description,
+                      type: t.type,
+                      priority: t.priority,
+                      assignee: t.assignee ?? "",
+                      workdir: t.workdir ?? "",
+                    });
+                  }}
+                >
+                  {L.tplEditBtn}
+                </button>
+                <button
+                  type="button"
+                  className="link-btn danger"
+                  onClick={() =>
+                    window.confirm(L.tplConfirmDelete(t.name)) && guard(api.deleteTemplate(t.id).then(() => (editing === t.id && reset(), load())))
+                  }
+                >
+                  {L.schDelete}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** A local date and time, short: "Mon 28 Dec, 09:00". */
 const whenText = (ms: number, lang: string) =>
   new Date(ms).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -1527,11 +1673,15 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
     assignee: "",
     status: "todo" as "todo" | "backlog",
     skip: true,
+    type: "task" as TaskType,
+    priority: 0,
   };
   const [f, setF] = useState(blank);
+  const [templates, setTemplates] = useState<Template[]>([]);
   const load = () => api.schedules().then(setList, () => {});
   useEffect(() => {
     api.schedules().then(setList, () => {});
+    api.templates().then(setTemplates, () => {});
     api.agents().then(
       (a) => setAgents(a.filter((x) => x.configured && x.enabled !== false).map((x) => x.name)),
       () => {},
@@ -1564,6 +1714,8 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
                   assignee: f.assignee || null,
                   status: f.status,
                   skip_if_open: f.skip,
+                  type: f.type,
+                  priority: f.priority,
                 })
                 .then(() => {
                   setF(blank);
@@ -1572,6 +1724,31 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
             );
           }}
         >
+          {templates.length > 0 && (
+            <select
+              value=""
+              aria-label={L.tplFrom}
+              onChange={(e) => {
+                const t = templates.find((x) => x.id === Number(e.target.value));
+                if (t)
+                  set({
+                    title: f.title || t.title.trim(),
+                    description: t.description,
+                    type: t.type,
+                    priority: t.priority,
+                    assignee: t.assignee ?? "",
+                    workdir: t.workdir ?? f.workdir,
+                  });
+              }}
+            >
+              <option value="">{L.tplFrom}</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
           <input placeholder={L.schTitle} value={f.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
           <textarea placeholder={L.schDescription} rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} />
           <div className="sch-when">
@@ -3809,6 +3986,42 @@ function NewTask({
     depends_on: [] as number[],
   });
   const open = tasks.filter((t) => t.status !== "done");
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [savedAs, setSavedAs] = useState("");
+  useEffect(() => {
+    api.templates().then(setTemplates, () => {});
+  }, []);
+  /** Fills the form from a template: what was typed stays (the title, the description above the template's). */
+  const applyTemplate = (t: Template) =>
+    setF({
+      ...f,
+      title: f.title.trim() ? f.title : t.title,
+      description: [f.description.trim(), t.description.trim()].filter(Boolean).join("\n\n"),
+      type: t.type,
+      priority: t.priority,
+      assignee: t.assignee ?? "",
+      workdir: t.workdir ?? f.workdir,
+    });
+  const saveAsTemplate = () => {
+    const name = window.prompt(L.tplNamePrompt)?.trim();
+    if (!name) return;
+    guard(
+      api
+        .createTemplate({
+          name,
+          title: f.title,
+          description: f.description,
+          type: f.type,
+          priority: f.priority,
+          assignee: f.assignee || null,
+          workdir: f.workdir.trim() || null,
+        })
+        .then((t) => {
+          setTemplates([...templates, t]);
+          setSavedAs(t.name);
+        }),
+    );
+  };
 
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -3847,6 +4060,22 @@ function NewTask({
         <textarea rows={5} placeholder={L.descLong} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
 
         <div className="modal-chips">
+          {templates.length > 0 && (
+            <Menu
+              className="chip-menu"
+              trigger={
+                <>
+                  {Icon.template} {L.tplChip}
+                </>
+              }
+              items={templates.map((t) => ({
+                key: String(t.id),
+                label: t.name,
+                icon: <TypeIcon type={t.type} />,
+                onSelect: () => applyTemplate(t),
+              }))}
+            />
+          )}
           <Menu
             className="chip-menu"
             trigger={
@@ -3956,6 +4185,10 @@ function NewTask({
           <span className="hint">
             <Kbd>⌘↵</Kbd>
           </span>
+          <button type="button" className="link-btn" onClick={saveAsTemplate} disabled={!f.title.trim() && !f.description.trim()}>
+            {L.tplSaveAs}
+          </button>
+          {savedAs && <span className="hint">{L.tplSaved(savedAs)}</span>}
           <span className="grow" />
           <button type="button" className="btn ghost" onClick={onClose}>
             {L.cancel}

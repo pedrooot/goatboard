@@ -3146,3 +3146,8 @@ code {
 .link-btn.danger {
   color: var(--danger, #c0392b);
 }
+
+.sch-when > .grow-input {
+  flex: 1;
+  min-width: 160px;
+}

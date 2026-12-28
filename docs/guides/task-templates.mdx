@@ -1,0 +1,84 @@
+---
+title: "Task templates"
+description: "Start the tasks you make most from a template: the description already laid out, with what done means, and the type, priority and agent set."
+---
+
+Agents do better work with a good task: what is wrong, what should happen, and how to tell it is done. A **template**
+is that layout, written once: a name, a starting title, a description with its sections and checklist, a type, a
+priority and, if you want, an agent and a working directory. The New task dialog, recurring tasks and the CLI fill
+themselves from one.
+
+## The templates a board starts with
+
+| Template | Type | Priority | What its description asks for |
+|---|---|---|---|
+| **Bug fix** | bug | Medium | What happens, what should happen; done when a test reproduces the bug and passes with the fix. |
+| **Feature** | feature | Low | Why, what (and what is out of scope); done when it works, is tested and documented. |
+| **Dependency upgrade** | task | Low | Package and versions, and why; done when breaking changes are handled and nothing else was upgraded. |
+| **Security review** | task | Medium | The scope, a checklist (injection, authorization, secrets, dependencies, dangerous calls); every finding in the thread, high ones mentioning `@human`. |
+
+They are examples: change them, delete them or add your own. Deleting them all keeps them deleted.
+
+## Use one
+
+<Tabs>
+  <Tab title="New task">
+    In the New task dialog (<kbd>C</kbd>), the **Template** menu lists them. Picking one sets the type, priority,
+    agent and working directory, and fills the title if it is empty. Whatever you already wrote in the description
+    stays, above the template's.
+
+    **Save as template**, at the bottom, keeps what is in the dialog as a new template, under a name you give.
+  </Tab>
+  <Tab title="Recurring task">
+    In **Settings → Recurring**, **Start from a template…** fills the new recurring task with the template's title,
+    description, type, priority, agent and working directory. Change what you need, then set when it runs. See
+    [Recurring tasks](/guides/recurring-tasks).
+  </Tab>
+  <Tab title="CLI">
+    ```bash
+    goatboard add "Login returns 500" --template "bug fix" -d "Only with a wrong password." -a dev
+    goatboard schedule add --template "dependency upgrade" --every week --day mon --at 09:00 "Weekly upgrade"
+    ```
+    The template fills what is not given. `-d` goes above the template's description, which keeps its checklist.
+    Names are matched without regard to case; an id works too. Without a title, the task takes the template's.
+  </Tab>
+</Tabs>
+
+A task made from a template is an ordinary task: editing or deleting the template later does not change it.
+
+## Manage them
+
+<Tabs>
+  <Tab title="Board">
+    **Settings → Templates** lists them, with **Edit** and **Delete**, and **New template** above: a name, a starting
+    title (optional), the description, type, priority, agent (or *Planner decides*) and working directory.
+  </Tab>
+  <Tab title="CLI">
+    ```bash
+    goatboard templates                              # id, name, type, priority, agent, title
+    goatboard template show "security review"        # its fields and description
+    goatboard template add "Release notes" --title "Release notes for " -d "List what changed for users." -a dev
+    goatboard template rm "release notes"
+    ```
+  </Tab>
+  <Tab title="REST">
+    `GET`, `POST /api/templates`, `PATCH` and `DELETE /api/templates/:id`, and `POST /api/templates/:ref/tasks` to
+    create a task from one. See the [REST reference](/reference/rest-api#task-templates).
+  </Tab>
+</Tabs>
+
+Names are unique, without regard to case, up to 60 characters, and not only digits (those are ids). A board holds up
+to 100 templates.
+
+## Writing a good one
+
+- **Sections the person fills in**: *What happens*, *Scope*, *Why*. A line under each says what belongs there.
+- **A *Done when* checklist**: the reviewer checks the work against it, so make each item something it can verify
+  (a test that passes, a file that changed, a comment in the thread).
+- **The agent, only if it is always the same one.** Leave *Planner decides* otherwise.
+- **A starting title that reads as a prefix** (`Fix: `, `Upgrade `), finished in the dialog.
+
+## Security
+
+Only you make and use templates: from the UI, the REST API or the CLI. No MCP tool reaches them, so an agent cannot
+change what the next task will ask for.

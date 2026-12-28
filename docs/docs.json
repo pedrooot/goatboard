@@ -46,6 +46,7 @@
           "guides/the-board",
           "guides/custom-agents",
           "guides/running-agents",
+          "guides/task-templates",
           "guides/recurring-tasks",
           "guides/pull-requests",
           "guides/notifications",

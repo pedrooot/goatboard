@@ -38,6 +38,7 @@ An event looks like this:
 | `task.lease_expired` | A claim's lease ran out. | Empty. |
 | `task.handled` | The task was marked as handled in *Needs you*. | Empty. |
 | `task.pr` | The board recorded the pull request of a top-level task's branch. | `pr_url`. |
+| `template.created`, `template.updated`, `template.deleted` | A [task template](/guides/task-templates) was made, changed or deleted. | The template (`{ id, name }` when deleted). |
 | `schedule.created`, `schedule.updated`, `schedule.deleted` | A [recurring task](/guides/recurring-tasks) was made, changed or deleted. | The schedule (`{ id }` when deleted). |
 | `schedule.ran` | A schedule created its task. Tied to the new task. | `schedule_id`. |
 | `schedule.skipped` | A schedule's run made no task. Tied to the open task, when that was the reason. | `schedule_id` and `reason`. |

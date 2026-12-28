@@ -126,6 +126,21 @@ A finding has `id`, `task_id`, `fingerprint`, `tool`, `kind` (`code`, `dependenc
 `last_seen`, `seen_count`, `workdir`, `closed_at` (when its task was done), `verified_at` (when a later scan no
 longer reported it) and `gone_at` (when a scan stopped reporting it while its task was open).
 
+## Task templates
+
+[Task templates](/guides/task-templates). A template has `id`, `name` (unique without regard to case, at most 60
+characters, not only digits), `title` (the starting title, may be empty), `description`, `type`, `priority`,
+`assignee`, `workdir`, `created_at` and `updated_at`. `:ref` is an id or a name.
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/templates` | Every template, by name. |
+| `POST` | `/api/templates` | Create one: `name` is required, the rest optional. At most 100. Returns 201; 409 if the name is taken. |
+| `GET` | `/api/templates/:ref` | One template. |
+| `PATCH` | `/api/templates/:id` | Change any of its fields. Tasks already made from it do not change. |
+| `DELETE` | `/api/templates/:id` | Delete it. Returns 204. |
+| `POST` | `/api/templates/:ref/tasks` | Create a task from it. The body takes the fields of `POST /api/tasks`; those given win over the template's, and `description` goes above the template's. Without a `title`, the template's. Returns 201 and the task. |
+
 ## Recurring tasks
 
 [Recurring tasks](/guides/recurring-tasks). A schedule has `id`, `title`, `description`, `type`, `priority`,

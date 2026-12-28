@@ -22,6 +22,7 @@ import * as notify from "./notify.ts";
 import * as prFeedback from "./pr-feedback.ts";
 import * as runner from "./runner.ts";
 import * as schedules from "./schedules.ts";
+import * as templates from "./templates.ts";
 
 const app = new Hono<{ Variables: { caller: Caller } }>();
 const BOARD_TOKEN = loadBoardToken();
@@ -192,6 +193,17 @@ app.post("/api/tasks/:id/devin/handoff", async (c) => {
   return c.json(await devin.handOff(id(c.req.param("id")), typeof note === "string" ? note.slice(0, 4000) : undefined), 201);
 });
 app.get("/api/tasks/:id/devin", (c) => c.json(devin.listSessions(id(c.req.param("id")))));
+// task templates (templates.ts): the person's only, like schedules; agents never reach these
+app.get("/api/templates", (c) => c.json(templates.listTemplates()));
+app.post("/api/templates", async (c) => c.json(templates.createTemplate(await c.req.json(), actor(c)), 201));
+app.get("/api/templates/:ref", (c) => c.json(templates.getTemplate(c.req.param("ref"))));
+app.patch("/api/templates/:id", async (c) => c.json(templates.updateTemplate(id(c.req.param("id")), await c.req.json(), actor(c))));
+app.delete("/api/templates/:id", (c) => {
+  templates.deleteTemplate(id(c.req.param("id")), actor(c));
+  return c.body(null, 204);
+});
+app.post("/api/templates/:ref/tasks", async (c) => c.json(templates.createFromTemplate(c.req.param("ref"), await c.req.json(), actor(c)), 201));
+
 // recurring tasks (schedules.ts): the person's only, like the integrations; agents never reach these
 app.get("/api/schedules", (c) => c.json(schedules.listSchedules()));
 app.post("/api/schedules", async (c) => c.json(schedules.createSchedule(await c.req.json(), actor(c)), 201));

@@ -79,6 +79,9 @@ const when = (ms: number) => {
 const HELP = `board — agent task board CLI
 
   board add <title> [-d desc] [-a assignee] [-p priority] [-t type] [--parent id] [--dep id]... [--status s]
+            [--workdir dir] [--template name]
+                                          with --template, the template fills what is not given; -d goes above
+                                          its description
   board ls [--status todo,in_progress] [-t bug,epic] [-a assignee]
   board show <id>
   board mv <id> <status> [-m note]        statuses: backlog todo in_progress review blocked done
@@ -113,6 +116,13 @@ const HELP = `board — agent task board CLI
                                           {date} in the title becomes the run's date; --backlog puts the tasks in
                                           Backlog instead of To do; --always runs even while the last task is open
   board schedule run|pause|resume|rm <id> run now (even if the last task is open), pause, resume or delete it
+                                          schedule add --template <name> starts from a task template
+
+  task templates (see docs: Task templates):
+  board templates                         list them
+  board template show <name|id>           its fields and description
+  board template add <name> [--title t] [-d desc] [-t type] [-p 0-3] [-a assignee] [--workdir dir]
+  board template rm <name|id>
 
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
 
@@ -146,6 +156,7 @@ const { values: o, positionals } = parseArgs({
     hours: { type: "string" },
     backlog: { type: "boolean" },
     always: { type: "boolean" },
+    template: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -155,22 +166,22 @@ const num = (s?: string) => (s == null ? undefined : Number(s));
 
 switch (cmd) {
   case "add": {
-    if (!args.length) die("title required");
-    const t = await api(
-      "POST",
-      "/api/tasks",
-      {
-        title: args.join(" "),
-        description: o.desc,
-        assignee: o.assignee,
-        priority: num(o.priority),
-        parent_id: num(o.parent),
-        depends_on: o.dep?.map(Number),
-        status: o.status,
-        type: o.type,
-      },
-      as,
-    );
+    if (!args.length && !o.template) die("title required");
+    const fields = {
+      title: args.join(" ") || undefined,
+      description: o.desc,
+      assignee: o.assignee,
+      priority: num(o.priority),
+      parent_id: num(o.parent),
+      depends_on: o.dep?.map(Number),
+      status: o.status,
+      type: o.type,
+      workdir: o.workdir,
+    };
+    // with a template, its fields fill what was not given, and -d goes above its description
+    const t = o.template
+      ? await api("POST", `/api/templates/${encodeURIComponent(o.template)}/tasks`, fields, as)
+      : await api("POST", "/api/tasks", fields, as);
     console.log(`created #${t.id} [${t.status}]${t.type !== "task" ? ` (${t.type})` : ""} ${t.title}`);
     break;
   }
@@ -352,9 +363,60 @@ switch (cmd) {
       );
     break;
   }
+  case "templates": {
+    const list = await api("GET", "/api/templates");
+    if (!list.length) {
+      console.log("(no templates)");
+      break;
+    }
+    console.log(`${pad("ID", 5)}${pad("NAME", 24)}${pad("TYPE", 9)}${pad("P", 3)}${pad("ASSIGNEE", 12)}TITLE`);
+    for (const t of list)
+      console.log(`${pad(t.id, 5)}${pad(t.name, 24)}${pad(t.type, 9)}${pad(t.priority, 3)}${pad(t.assignee ?? "-", 12)}${t.title || "-"}`);
+    break;
+  }
+  case "template": {
+    const [sub, ...rest] = args;
+    if (sub === "show" && rest.length) {
+      const t = await api("GET", `/api/templates/${encodeURIComponent(rest.join(" "))}`);
+      console.log(`#${t.id} ${t.name}  (${t.type}, P${t.priority}${t.assignee ? `, @${t.assignee}` : ""}${t.workdir ? `, ${t.workdir}` : ""})`);
+      if (t.title) console.log(`title: ${t.title}`);
+      if (t.description) console.log(`\n${t.description}`);
+    } else if (sub === "add" && rest.length) {
+      const t = await api(
+        "POST",
+        "/api/templates",
+        {
+          name: rest.join(" "),
+          title: o.title,
+          description: o.desc,
+          assignee: o.assignee,
+          priority: num(o.priority),
+          type: o.type,
+          workdir: o.workdir,
+        },
+        as,
+      );
+      console.log(`template #${t.id}: ${t.name}`);
+    } else if (sub === "rm" && rest.length) {
+      const t = await api("GET", `/api/templates/${encodeURIComponent(rest.join(" "))}`);
+      await api("DELETE", `/api/templates/${t.id}`, undefined, as);
+      console.log(`deleted template #${t.id} ${t.name}`);
+    } else die("board template show|add|rm <name> [--title t] [-d desc] [-t type] [-p 0-3] [-a assignee] [--workdir dir]");
+    break;
+  }
   case "schedule": {
     const [sub, ...rest] = args;
     if (sub === "add") {
+      // a template fills what was not given: title, description, type, priority, assignee, working directory
+      const tp = o.template ? await api("GET", `/api/templates/${encodeURIComponent(o.template)}`) : null;
+      if (tp) {
+        o.desc ??= tp.description || undefined;
+        o.assignee ??= tp.assignee ?? undefined;
+        o.priority ??= String(tp.priority);
+        o.type ??= tp.type;
+        o.workdir ??= tp.workdir ?? undefined;
+        if (!rest.length && tp.title.trim()) rest.push(tp.title.trim());
+      }
       if (!rest.length) die("title required");
       const every = o.every === "daily" ? "day" : o.every === "weekly" ? "week" : o.every;
       const cadence =
