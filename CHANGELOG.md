@@ -7,6 +7,13 @@ change the API, the MCP tools or agent files.
 From 0.2.0 on, release-please writes each entry from the commit messages
 (see CONTRIBUTING.md, "Releases").
 
+## [0.3.0](https://github.com/pedrooot/goatboard/compare/v0.2.0...v0.3.0) (2026-12-28)
+
+
+### Features
+
+* **npm:** publish the board as the goatboard package ([#88](https://github.com/pedrooot/goatboard/issues/88)) ([696abb1](https://github.com/pedrooot/goatboard/commit/696abb194a85ab7de8cf79c9cb30ee9090fd6d63))
+
 ## [0.2.0](https://github.com/pedrooot/goatboard/compare/v0.1.0...v0.2.0) (2026-12-27)
 
 
