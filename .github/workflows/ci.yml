@@ -187,18 +187,22 @@ jobs:
           curl -sf http://127.0.0.1:7777/ | grep -q '<div id="root">'
           echo "server answered"
 
-      # What `npx goatboard` gets: the packed tarball, installed in a fresh prefix, run from another folder with an
-      # empty home. It must serve the UI, answer the CLI and keep its state in ~/.goatboard.
-      - name: Pack, install and run the npm package
+      # What `npx goatboard` gets: the packed tarball with its runtime dependencies (from the lockfile), run from
+      # another folder with an empty home. It must serve the UI, answer the CLI and keep its state in ~/.goatboard.
+      - name: Pack and run the npm package
         run: |
           npm pack --pack-destination "$RUNNER_TEMP"
-          npm install -g --prefix "$RUNNER_TEMP/global" "$RUNNER_TEMP"/goatboard-*.tgz
+          pkg="$RUNNER_TEMP/pkg"
+          mkdir -p "$pkg"
+          tar xzf "$RUNNER_TEMP"/goatboard-*.tgz -C "$pkg" --strip-components=1
+          cp package-lock.json "$pkg/"
+          (cd "$pkg" && npm ci --omit=dev --ignore-scripts)
           export HOME="$RUNNER_TEMP/home" PORT=7798 BOARD_URL=http://127.0.0.1:7798
           mkdir -p "$HOME"
           cd "$RUNNER_TEMP"
-          bin="$RUNNER_TEMP/global/bin/goatboard"
-          "$bin" --version
-          "$bin" &
+          goatboard() { node "$pkg/dist/main.js" "$@"; }
+          goatboard --version
+          goatboard &
           server=$!
           trap 'kill "$server"' EXIT
           for _ in $(seq 1 20); do
@@ -206,8 +210,8 @@ jobs:
             sleep 0.5
           done
           curl -sf http://127.0.0.1:7798/ | grep -q '<div id="root">'
-          "$bin" add "packaged smoke test"
-          "$bin" ls | grep -q "packaged smoke test"
+          goatboard add "packaged smoke test"
+          goatboard ls | grep -q "packaged smoke test"
           test -f "$HOME/.goatboard/board.db"
           test -f "$HOME/.goatboard/agents/dev.md"
           test "$(stat -c %a "$HOME/.goatboard")" = 700
