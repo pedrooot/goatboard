@@ -20,6 +20,7 @@ import { allowedHosts, hostOf, isAllowed, isRemoteHost, sessionCookie } from "./
 import { handleMcp } from "./mcp.ts";
 import * as notify from "./notify.ts";
 import * as prFeedback from "./pr-feedback.ts";
+import * as report from "./report.ts";
 import * as runner from "./runner.ts";
 import * as schedules from "./schedules.ts";
 import * as templates from "./templates.ts";
@@ -124,9 +125,11 @@ app.get("/api/tasks", (c) =>
       type: c.req.query("type"),
       assignee: c.req.query("assignee"),
       parent_id: c.req.query("parent") ? id(c.req.query("parent")!) : undefined,
+      label: c.req.query("label"),
     }),
   ),
 );
+app.get("/api/labels", (c) => c.json(board.allLabels()));
 app.post("/api/tasks", async (c) => c.json(board.createTask(await c.req.json(), actor(c)), 201));
 app.get("/api/tasks/:id", (c) => c.json(board.getTask(id(c.req.param("id")))));
 // what the task's branch changes; 204 while it has no branch to show
@@ -234,6 +237,21 @@ app.delete("/api/devin/sessions/:sid", (c) => {
   return c.json({ ok: true });
 });
 app.get("/api/findings/metrics", (c) => c.json(findings.findingMetrics()));
+// the security report (report.ts): ?format=md|html|pdf|json&since=&until=YYYY-MM-DD&workdir=&min_severity=&label=&lang=en|es
+app.get("/api/findings/report", (c) => {
+  const q = c.req.query();
+  const format = (q.format ?? "json") as report.ReportFormat;
+  if (!report.REPORT_FORMATS.includes(format)) throw new board.BoardError(`format is one of ${report.REPORT_FORMATS.join(", ")}`);
+  const out = report.render(report.buildReport(report.parseOptions(q)), format);
+  const body = typeof out.body === "string" ? out.body : new Uint8Array(out.body);
+  return c.body(body, 200, {
+    "content-type": out.type,
+    // a download, never rendered as the board's own page
+    "content-disposition": `${c.req.query("inline") === "1" && format !== "html" ? "inline" : "attachment"}; filename="${out.filename}"`,
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+  });
+});
 // the audit log as JSON lines (audit.ts): a download for a SIEM or for compliance
 app.get("/api/audit", (c) => {
   const body = auditJsonl({ since: c.req.query("since"), until: c.req.query("until"), tools: c.req.query("tools") !== "false" });

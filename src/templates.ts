@@ -21,6 +21,8 @@ export interface Template {
   priority: number;
   assignee: string | null;
   workdir: string | null;
+  /** labels the task gets */
+  labels: string[];
   created_at: number;
   updated_at: number;
 }
@@ -67,6 +69,7 @@ The behaviour, from the user's side. What is out of scope.
     name: "Dependency upgrade",
     type: "task",
     priority: 1,
+    labels: ["dependencies"],
     title: "Upgrade ",
     description: `## Upgrade
 Package, current version, target version, and why (security advisory, needed feature, end of support).
@@ -80,6 +83,7 @@ Package, current version, target version, and why (security advisory, needed fea
     name: "Security review",
     type: "task",
     priority: 2,
+    labels: ["security"],
     title: "Security review: ",
     description: `## Scope
 The branch, pull request or folder to review, and what it does.
@@ -108,10 +112,19 @@ board.db.exec(`
     priority INTEGER NOT NULL DEFAULT 0,
     assignee TEXT,
     workdir TEXT,
+    labels TEXT NOT NULL DEFAULT '[]',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
 `);
+// boards that made the table before labels
+if (!(board.db.prepare("PRAGMA table_info(templates)").all() as { name: string }[]).some((c) => c.name === "labels"))
+  board.db.exec("ALTER TABLE templates ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'");
+
+const row = (r: unknown): Template => {
+  const t = r as Template & { labels: string };
+  return { ...t, labels: JSON.parse(t.labels || "[]") as string[] };
+};
 
 /** The fields given, checked. */
 function check(p: TemplateInput) {
@@ -148,21 +161,20 @@ function check(p: TemplateInput) {
       if (v.length > 500) throw new board.BoardError(`${k} is at most 500 characters`);
       out[k] = v || null;
     }
+  if (p.labels !== undefined) out.labels = JSON.stringify(board.normalizeLabels(p.labels));
   return out;
 }
 
-export const listTemplates = (): Template[] =>
-  board.db.prepare("SELECT * FROM templates ORDER BY name COLLATE NOCASE").all() as unknown as Template[];
+export const listTemplates = (): Template[] => board.db.prepare("SELECT * FROM templates ORDER BY name COLLATE NOCASE").all().map(row);
 
 /** A template by id, or by name (case-insensitive). */
 export function getTemplate(ref: number | string): Template {
-  const r = (
+  const r =
     typeof ref === "number" || /^\d+$/.test(ref)
       ? board.db.prepare("SELECT * FROM templates WHERE id = ?").get(Number(ref))
-      : board.db.prepare("SELECT * FROM templates WHERE name = ? COLLATE NOCASE").get(ref.trim())
-  ) as Template | undefined;
+      : board.db.prepare("SELECT * FROM templates WHERE name = ? COLLATE NOCASE").get(ref.trim());
   if (!r) throw new board.BoardError(`template ${ref} not found`, 404);
-  return r;
+  return row(r);
 }
 
 const taken = (name: string, except = 0) => !!board.db.prepare("SELECT 1 FROM templates WHERE name = ? COLLATE NOCASE AND id != ?").get(name, except);
@@ -172,8 +184,8 @@ function insert(v: Record<string, unknown>) {
   return (
     board.db
       .prepare(
-        `INSERT INTO templates (name, title, description, type, priority, assignee, workdir, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO templates (name, title, description, type, priority, assignee, workdir, labels, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .get(
         v.name as string,
@@ -183,6 +195,7 @@ function insert(v: Record<string, unknown>) {
         (v.priority as number) ?? 0,
         (v.assignee as string | null) ?? null,
         (v.workdir as string | null) ?? null,
+        (v.labels as string) ?? "[]",
         now,
         now,
       ) as { id: number }
@@ -232,6 +245,8 @@ export interface FromTemplate {
   status?: board.Status;
   parent_id?: number | null;
   depends_on?: number[];
+  /** added to the template's */
+  labels?: string[];
 }
 
 /** The new task's fields: the template's, with what was given on top. Pure, for tests and the CLI's route. */
@@ -246,6 +261,7 @@ export function taskFields(t: Template, o: FromTemplate = {}) {
     priority: o.priority ?? t.priority,
     assignee: o.assignee !== undefined ? o.assignee : t.assignee,
     workdir: o.workdir !== undefined ? o.workdir : t.workdir,
+    labels: board.normalizeLabels([...t.labels, ...board.normalizeLabels(o.labels)]),
     ...(o.status !== undefined && { status: o.status }),
     ...(o.parent_id !== undefined && { parent_id: o.parent_id }),
     ...(o.depends_on !== undefined && { depends_on: o.depends_on }),

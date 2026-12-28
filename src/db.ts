@@ -42,6 +42,8 @@ export interface Task {
   gate_sha?: string | null;
   /** the branch commit a reviewer claimed for review: done or merge only while the branch still points there */
   review_sha?: string | null;
+  /** free-form labels, such as frontend or customer-x: lowercase, sorted */
+  labels: string[];
   created_at: number;
   updated_at: number;
   /** set by listTasks when the task tracks a security finding */
@@ -212,6 +214,12 @@ db.exec(`
     last_seen INTEGER NOT NULL,
     seen_count INTEGER NOT NULL DEFAULT 1
   );
+  CREATE TABLE IF NOT EXISTS task_labels (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    PRIMARY KEY (task_id, label)
+  );
+  CREATE INDEX IF NOT EXISTS idx_task_labels_label ON task_labels(label);
   CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
   CREATE INDEX IF NOT EXISTS idx_runs_task ON runs(task_id);
   CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id);
@@ -293,6 +301,45 @@ function touchAgent(name: string, patch: { status?: string; current_task?: numbe
 
 // ---------- tasks ----------
 
+/** At most this many labels on a task. */
+export const MAX_LABELS = 10;
+const LABEL = /^[\p{L}\p{N}][\p{L}\p{N}._:/-]{0,31}$/u;
+
+/**
+ * Checks and normalizes labels: trimmed, lowercase, spaces as dashes, no duplicates, sorted. A label starts with a
+ * letter or digit and holds letters, digits and . _ : / - only, up to 32 characters; a task has at most 10.
+ */
+export function normalizeLabels(labels: unknown): string[] {
+  if (labels == null) return [];
+  const list = typeof labels === "string" ? labels.split(",") : labels;
+  if (!Array.isArray(list)) throw new BoardError("labels must be a list of strings");
+  const out = new Set<string>();
+  for (const l of list) {
+    if (typeof l !== "string") throw new BoardError("labels must be a list of strings");
+    const v = l.trim().toLowerCase().replace(/\s+/g, "-");
+    if (!v) continue;
+    if (!LABEL.test(v)) throw new BoardError(`invalid label "${l.slice(0, 40)}": letters, digits and . _ : / - only, up to 32 characters`);
+    out.add(v);
+  }
+  if (out.size > MAX_LABELS) throw new BoardError(`at most ${MAX_LABELS} labels on a task`);
+  return [...out].sort();
+}
+
+const labelsOf = (id: number) =>
+  (db.prepare("SELECT label FROM task_labels WHERE task_id = ? ORDER BY label").all(id) as { label: string }[]).map((r) => r.label);
+
+function setLabels(id: number, labels: string[]) {
+  db.prepare("DELETE FROM task_labels WHERE task_id = ?").run(id);
+  for (const l of labels) db.prepare("INSERT INTO task_labels (task_id, label) VALUES (?, ?)").run(id, l);
+}
+
+/** Every label in use, with how many tasks carry it, most used first. */
+export const allLabels = () =>
+  db.prepare("SELECT label, COUNT(*) AS count FROM task_labels GROUP BY label ORDER BY count DESC, label").all() as unknown as {
+    label: string;
+    count: number;
+  }[];
+
 export interface NewTask {
   title: string;
   description?: string;
@@ -303,12 +350,15 @@ export interface NewTask {
   priority?: number;
   workdir?: string | null;
   depends_on?: number[];
+  labels?: string[];
 }
 
 export function createTask(input: NewTask, actor = "human"): Task {
   if (!input.title?.trim()) throw new BoardError("title is required");
   if (input.status && !STATUSES.includes(input.status)) throw new BoardError(`invalid status: ${input.status}`);
   checkType(input.type);
+  // a subtask given no labels gets its parent's
+  const labels = normalizeLabels(input.labels ?? (input.parent_id ? labelsOf(input.parent_id) : []));
   const task = tx(() => {
     const t = now();
     const r = db
@@ -333,6 +383,7 @@ export function createTask(input: NewTask, actor = "human"): Task {
     for (const dep of input.depends_on ?? []) {
       db.prepare("INSERT INTO task_deps (task_id, depends_on) VALUES (?, ?)").run(id, dep);
     }
+    setLabels(id, labels);
     return getTaskRow(id)!;
   });
   touchAgent(actor);
@@ -341,10 +392,11 @@ export function createTask(input: NewTask, actor = "human"): Task {
 }
 
 function getTaskRow(id: number): Task | undefined {
-  return db.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as unknown as Task | undefined;
+  const t = db.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as unknown as Task | undefined;
+  return t && { ...t, labels: labelsOf(id) };
 }
 
-export function listTasks(filter: { status?: string; type?: string; assignee?: string; parent_id?: number } = {}): Task[] {
+export function listTasks(filter: { status?: string; type?: string; assignee?: string; parent_id?: number; label?: string } = {}): Task[] {
   const where: string[] = [];
   const args: (string | number)[] = [];
   if (filter.status) {
@@ -365,10 +417,19 @@ export function listTasks(filter: { status?: string; type?: string; assignee?: s
     where.push("t.parent_id = ?");
     args.push(filter.parent_id);
   }
+  // label=a,b: tasks carrying every one of them
+  for (const l of normalizeLabels(filter.label)) {
+    where.push("EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label = ?)");
+    args.push(l);
+  }
   const sql = `SELECT t.*, f.severity AS finding_severity, f.kind AS finding_kind, (f.dismissed_reason IS NOT NULL) AS finding_dismissed
     FROM tasks t LEFT JOIN findings f ON f.task_id = t.id
     ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY t.priority DESC, t.id ASC`;
-  return db.prepare(sql).all(...args) as unknown as Task[];
+  const rows = db.prepare(sql).all(...args) as unknown as Task[];
+  const labels = new Map<number, string[]>();
+  for (const r of db.prepare("SELECT task_id, label FROM task_labels ORDER BY label").all() as { task_id: number; label: string }[])
+    labels.set(r.task_id, [...(labels.get(r.task_id) ?? []), r.label]);
+  return rows.map((t) => ({ ...t, labels: labels.get(t.id) ?? [] }));
 }
 
 export function getTask(id: number) {
@@ -389,6 +450,8 @@ export interface TaskPatch {
   assignee?: string | null;
   priority?: number;
   workdir?: string | null;
+  /** the whole list: replaces the task's labels */
+  labels?: string[];
 }
 
 export function updateTask(id: number, patch: TaskPatch, actor = "human", note?: string): Task {
@@ -398,8 +461,14 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
   const before = getTaskRow(id);
   if (!before) throw new BoardError(`task ${id} not found`, 404);
   const fields = (["title", "description", "status", "type", "assignee", "priority", "workdir"] as const).filter((k) => k in patch);
-  if (!fields.length && !note) return before;
+  const labels = "labels" in patch ? normalizeLabels(patch.labels) : null;
+  const relabel = labels != null && labels.join(",") !== before.labels.join(",");
+  if (!fields.length && !note && !relabel) return before;
   const task = tx(() => {
+    if (relabel) {
+      setLabels(id, labels);
+      if (!fields.length) db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(now(), id);
+    }
     if (fields.length) {
       const sets = fields.map((f) => `${f} = ?`);
       const vals = fields.map((f) => (patch[f] ?? null) as string | number | null);

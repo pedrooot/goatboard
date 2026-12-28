@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { TOKEN_FILE } from "./auth.ts";
@@ -52,7 +52,7 @@ function table(tasks: any[]) {
   console.log(`${pad("ID", 5)}${pad("TYPE", 9)}${pad("STATUS", 13)}${pad("P", 3)}${pad("ASSIGNEE", 12)}${pad("CLAIMED", 12)}TITLE`);
   for (const t of tasks)
     console.log(
-      `${pad(t.id, 5)}${pad(t.type, 9)}${pad(t.status, 13)}${pad(t.priority, 3)}${pad(t.assignee ?? "-", 12)}${pad(t.claimed_by ?? "-", 12)}${t.title}`,
+      `${pad(t.id, 5)}${pad(t.type, 9)}${pad(t.status, 13)}${pad(t.priority, 3)}${pad(t.assignee ?? "-", 12)}${pad(t.claimed_by ?? "-", 12)}${t.title}${t.labels?.length ? `  [${t.labels.join(", ")}]` : ""}`,
     );
 }
 
@@ -79,13 +79,16 @@ const when = (ms: number) => {
 const HELP = `board — agent task board CLI
 
   board add <title> [-d desc] [-a assignee] [-p priority] [-t type] [--parent id] [--dep id]... [--status s]
-            [--workdir dir] [--template name]
+            [--workdir dir] [--template name] [-l label]...
                                           with --template, the template fills what is not given; -d goes above
                                           its description
-  board ls [--status todo,in_progress] [-t bug,epic] [-a assignee]
+  board ls [--status todo,in_progress] [-t bug,epic] [-a assignee] [-l label]...
+                                          -l more than once: tasks with every label
   board show <id>
   board mv <id> <status> [-m note]        statuses: backlog todo in_progress review blocked done
   board edit <id> [--title t] [-d desc] [-a assignee] [-p priority] [-t type]   types: task feature bug epic
+            [--labels a,b] [-l label]...  --labels replaces them ("" clears), -l adds one
+  board labels                            every label in use, with how many tasks carry it
   board comment <id> <text>
   board claim [id] [--role r]             (as BOARD_AS / --as)
   board rm <id>
@@ -101,6 +104,12 @@ const HELP = `board — agent task board CLI
   board dismiss <id> -m <reason>          a false positive or an accepted risk; later scans leave it alone
   board restore <id>                      undo a dismissal
   board metrics                           open findings by severity, time to fix, overdue ones
+  board report [-o file] [--format md|html|pdf|json] [--since date] [--until date] [--workdir dir]
+               [--min-severity s] [-l label]... [--lang en|es]
+                                          the security report: open findings by severity and SLA, fixed and
+                                          verified ones, mean time to fix, dismissals with their reason. The
+                                          format comes from -o's extension (default md); the period from
+                                          --since/--until, YYYY-MM-DD (default the last 30 days)
   board audit [--since date] [--until date] [--no-tools] > audit.jsonl
                                           the audit log as JSON lines: every board event and agent tool call
   board devin sync [owner/repo]           import Devin Security's findings for the repositories set in Settings
@@ -121,7 +130,7 @@ const HELP = `board — agent task board CLI
   task templates (see docs: Task templates):
   board templates                         list them
   board template show <name|id>           its fields and description
-  board template add <name> [--title t] [-d desc] [-t type] [-p 0-3] [-a assignee] [--workdir dir]
+  board template add <name> [--title t] [-d desc] [-t type] [-p 0-3] [-a assignee] [--workdir dir] [-l label]...
   board template rm <name|id>
 
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
@@ -144,6 +153,8 @@ const { values: o, positionals } = parseArgs({
     format: { type: "string" },
     todo: { type: "boolean" },
     "min-severity": { type: "string" },
+    output: { type: "string", short: "o" },
+    lang: { type: "string" },
     limit: { type: "string" },
     state: { type: "string" },
     severity: { type: "string" },
@@ -157,6 +168,8 @@ const { values: o, positionals } = parseArgs({
     backlog: { type: "boolean" },
     always: { type: "boolean" },
     template: { type: "string" },
+    label: { type: "string", short: "l", multiple: true },
+    labels: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -177,6 +190,7 @@ switch (cmd) {
       status: o.status,
       type: o.type,
       workdir: o.workdir,
+      labels: o.label,
     };
     // with a template, its fields fill what was not given, and -d goes above its description
     const t = o.template
@@ -192,6 +206,7 @@ switch (cmd) {
     if (o.status) q.set("status", o.status);
     if (o.type) q.set("type", o.type);
     if (o.assignee) q.set("assignee", o.assignee);
+    if (o.label) q.set("label", o.label.join(","));
     table(await api("GET", `/api/tasks?${q}`));
     break;
   }
@@ -199,6 +214,7 @@ switch (cmd) {
     const t = await api("GET", `/api/tasks/${args[0]}`);
     console.log(`#${t.id} ${t.title}`);
     console.log(`type: ${t.type}   status: ${t.status}   priority: ${t.priority}   assignee: ${t.assignee ?? "-"}   claimed: ${t.claimed_by ?? "-"}`);
+    if (t.labels.length) console.log(`labels: ${t.labels.join(", ")}`);
     if (t.parent_id) console.log(`parent: #${t.parent_id}`);
     if (t.depends_on.length) console.log(`depends on: ${t.depends_on.map((d: number) => `#${d}`).join(", ")}`);
     if (t.subtasks.length) console.log(`subtasks: ${t.subtasks.map((s: any) => `#${s.id}(${s.status})`).join(", ")}`);
@@ -224,6 +240,11 @@ switch (cmd) {
     if (o.assignee) patch.assignee = o.assignee === "-" ? null : o.assignee;
     if (o.priority) patch.priority = Number(o.priority);
     if (o.type) patch.type = o.type;
+    // --labels replaces the whole list ("" clears it); -l adds to it
+    if (o.labels !== undefined || o.label) {
+      const current: string[] = o.labels !== undefined ? o.labels.split(",") : (await api("GET", `/api/tasks/${args[0]}`)).labels;
+      patch.labels = [...current, ...(o.label ?? [])];
+    }
     const t = await api("PATCH", `/api/tasks/${args[0]}`, patch, as);
     console.log(`updated #${t.id}`);
     break;
@@ -333,6 +354,31 @@ switch (cmd) {
     process.stdout.write(await res.text());
     break;
   }
+  case "report": {
+    const format = o.format ?? (o.output?.match(/\.(md|html|pdf|json)$/i)?.[1].toLowerCase() || "md");
+    const q = new URLSearchParams({ format });
+    for (const [k, v] of [
+      ["since", o.since],
+      ["until", o.until],
+      ["workdir", o.workdir && resolve(o.workdir)],
+      ["min_severity", o["min-severity"]],
+      ["label", o.label?.join(",")],
+      ["lang", o.lang],
+    ] as const)
+      if (v) q.set(k, v);
+    const res = await fetch(`${BASE}/api/findings/report?${q}`, { headers: { authorization: `Bearer ${TOKEN}` } }).catch(() =>
+      die(`cannot reach ${BASE} — is the server running?`),
+    );
+    if (res.status === 401) die(`not signed in: start the server once so it writes ${TOKEN_FILE}, or set BOARD_TOKEN`);
+    if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
+    const body = Buffer.from(await res.arrayBuffer());
+    if (o.output) {
+      writeFileSync(o.output, body);
+      console.log(`wrote ${o.output}`);
+    } else if (format === "pdf" && process.stdout.isTTY) die("a PDF is not for the terminal: give -o report.pdf, or redirect the output");
+    else process.stdout.write(body);
+    break;
+  }
   case "devin": {
     const [sub, arg] = args;
     if (sub === "sync") {
@@ -363,6 +409,12 @@ switch (cmd) {
       );
     break;
   }
+  case "labels": {
+    const list = await api("GET", "/api/labels");
+    if (!list.length) console.log("(no labels)");
+    for (const l of list) console.log(`${pad(l.count, 6)}${l.label}`);
+    break;
+  }
   case "templates": {
     const list = await api("GET", "/api/templates");
     if (!list.length) {
@@ -378,7 +430,9 @@ switch (cmd) {
     const [sub, ...rest] = args;
     if (sub === "show" && rest.length) {
       const t = await api("GET", `/api/templates/${encodeURIComponent(rest.join(" "))}`);
-      console.log(`#${t.id} ${t.name}  (${t.type}, P${t.priority}${t.assignee ? `, @${t.assignee}` : ""}${t.workdir ? `, ${t.workdir}` : ""})`);
+      console.log(
+        `#${t.id} ${t.name}  (${t.type}, P${t.priority}${t.assignee ? `, @${t.assignee}` : ""}${t.workdir ? `, ${t.workdir}` : ""}${t.labels.length ? `, [${t.labels.join(", ")}]` : ""})`,
+      );
       if (t.title) console.log(`title: ${t.title}`);
       if (t.description) console.log(`\n${t.description}`);
     } else if (sub === "add" && rest.length) {
@@ -393,6 +447,7 @@ switch (cmd) {
           priority: num(o.priority),
           type: o.type,
           workdir: o.workdir,
+          labels: o.label,
         },
         as,
       );
@@ -437,6 +492,7 @@ switch (cmd) {
           priority: num(o.priority),
           type: o.type,
           workdir: o.workdir,
+          labels: o.label ?? tp?.labels,
           status: o.backlog ? "backlog" : "todo",
           skip_if_open: !o.always,
           cadence,

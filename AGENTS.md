@@ -31,7 +31,7 @@ is for agents that change the board's own code.
 
 ```
 src/
-├── db.ts          # SQLite schema and every board rule: claims, leases, deps, wakeups, runs
+├── db.ts          # SQLite schema and every board rule: claims, leases, deps, wakeups, runs, labels
 ├── hosts.ts       # which Host names the server answers to (localhost + BOARD_ALLOWED_HOSTS)
 ├── server.ts      # REST API, SSE stream, /mcp, serves web/dist; binds 127.0.0.1 only
 ├── mcp.ts         # MCP tools for agents (identity from ?agent=&role=)
@@ -42,6 +42,8 @@ src/
 ├── findings.ts    # Scanner reports (SARIF, OCSF, trufflehog, Nuclei, Devin) into tasks; verification; metrics
 ├── gate.ts        # Security gate: sensitive files, two keys from two reviewers
 ├── audit.ts       # Audit log export (JSONL), redacted
+├── report.ts      # The security report for a period: data, Markdown, HTML and PDF
+├── pdf.ts         # A dependency-free PDF writer (Helvetica, WinAnsi, tables, page breaks) for report.ts
 ├── notify.ts      # Notifications: what needs the person, live `notification` events, the webhook
 ├── gitlab.ts      # GitLab merge requests through glab api, for github.ts; GitLab CI files
 ├── remote.ts      # ssh:// workdirs: BOARD_SSH_HOSTS, the board's clone of each (.mirrors/)

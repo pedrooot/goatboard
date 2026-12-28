@@ -29,6 +29,7 @@ Every status change is recorded in the task's thread as `old → new`, with the 
 | **Description** | Context, acceptance criteria, how to verify it. Agents receive it in their prompt. |
 | **Assignee** | An agent name or role. Empty means unassigned: an agent that also takes unassigned tasks (the planner, by default) will pick it up. |
 | **Type** | `task` (default), `feature`, `bug` or `epic`. See [Types](#types). |
+| **Labels** | Free tags such as `frontend`, `customer-x` or `debt`. See [Labels](#labels). |
 | **Priority** | An integer. The UI offers 0 *No priority*, 1 *Low*, 2 *Medium* and 3 *Urgent*. Higher goes first. |
 | **Working directory** | Where agents work: a git repository, a plain folder or nothing. Subtasks use their top-level task's directory. See [Working directories](/concepts/working-directories). |
 | **Parent** | Makes it a subtask. |
@@ -48,6 +49,30 @@ CLI (`-t`) and MCP (`type`):
 - **Epic**: a large goal that groups subtasks. An epic with subtasks is never claimed from *To do*: its subtasks are
   the work, and it moves to *Review* once they are all *Done*. An epic without subtasks can be claimed, and its work run
   is told to break it down. The planner marks the parents it splits as epics.
+
+## Labels
+
+Labels group tasks however your work is organised: by area (`frontend`, `payments`), by client (`customer-x`), by kind
+of work (`debt`, `security`). A task has up to 10.
+
+- A label is 1 to 32 letters, digits and `. _ : / -`, starting with a letter or a digit. The board stores them in
+  lowercase, with spaces turned into dashes: `Deuda Técnica` becomes `deuda-técnica`. Accents and other alphabets are
+  fine.
+- A subtask created without labels gets its parent's.
+- [Task templates](/guides/task-templates) and [recurring tasks](/guides/recurring-tasks) carry labels, and give them to
+  the tasks they create.
+- Agents see them in `list_tasks` and `get_task`, filter by them, and set them with `create_task` and `update_task`.
+
+Where to use them:
+
+| Where | How |
+|---|---|
+| The board | Chips in each row and in the task panel, where you add one (<kbd>Enter</kbd> or a comma) or remove one (×). The filter box matches labels; `label:frontend` shows only tasks with that label. |
+| The CLI | `board add -l frontend -l customer-x`, `board ls -l frontend`, `board edit 12 -l debt` (adds), `board edit 12 --labels a,b` (replaces; `""` clears), `board labels`. |
+| The API | `labels` on tasks, `GET /api/tasks?label=a,b`, `GET /api/labels`. See the [REST API](/reference/rest-api#labels). |
+| The security report | `--label` keeps the findings whose task has those labels: a report for one client. See [Security report](/guides/security-report). |
+
+Filtering by several labels (`-l a -l b`, `?label=a,b`) keeps the tasks that have **all** of them.
 
 ## Subtasks
 

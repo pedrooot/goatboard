@@ -133,15 +133,16 @@ Never leave a task you claimed in in_progress when you stop.`,
   s.registerTool(
     "list_tasks",
     {
-      description: "List tasks, optionally filtered by status and type (comma-separated) and/or assignee.",
+      description: "List tasks, optionally filtered by status and type (comma-separated), assignee and/or labels.",
       inputSchema: {
         status: z.string().optional().describe("e.g. 'todo,in_progress'"),
         type: z.string().optional().describe("task, feature, bug or epic; e.g. 'bug,feature'"),
         assignee: z.string().optional(),
+        label: z.string().optional().describe("tasks carrying every one of these labels; e.g. 'frontend,customer-x'"),
       },
     },
-    wrap((a: { status?: string; type?: string; assignee?: string }) =>
-      board.listTasks(a).map(({ id, title, status, type, assignee, claimed_by, priority, parent_id }) => ({
+    wrap((a: { status?: string; type?: string; assignee?: string; label?: string }) =>
+      board.listTasks(a).map(({ id, title, status, type, assignee, claimed_by, priority, parent_id, labels }) => ({
         id,
         title,
         status,
@@ -150,6 +151,7 @@ Never leave a task you claimed in in_progress when you stop.`,
         claimed_by,
         priority,
         parent_id,
+        labels,
       })),
     ),
   );
@@ -174,7 +176,7 @@ Never leave a task you claimed in in_progress when you stop.`,
     "update_task",
     {
       description:
-        "Change a task's status/type/assignee/priority/description. Moving it out of in_progress releases your claim. Always pass a note explaining the change.",
+        "Change a task's status/type/assignee/priority/description/labels. Moving it out of in_progress releases your claim. Always pass a note explaining the change.",
       inputSchema: {
         id: z.number().int(),
         status: status.optional(),
@@ -183,6 +185,7 @@ Never leave a task you claimed in in_progress when you stop.`,
         priority: z.number().int().optional(),
         title: z.string().optional(),
         description: z.string().optional(),
+        labels: z.array(z.string()).optional().describe("the whole list, replacing the task's labels"),
         note: z.string().optional().describe("why: recorded in the thread"),
       },
     },
@@ -225,6 +228,7 @@ Never leave a task you claimed in in_progress when you stop.`,
         depends_on: z.array(z.number().int()).optional(),
         priority: z.number().int().optional(),
         status: status.optional().describe("default todo"),
+        labels: z.array(z.string()).optional().describe("e.g. ['frontend']; a subtask without labels gets its parent's"),
       },
     },
     wrap((a: board.NewTask) => {

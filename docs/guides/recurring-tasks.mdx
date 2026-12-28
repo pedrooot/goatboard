@@ -18,6 +18,7 @@ ordinary task on a schedule. In *To do*, the agents pick it up like any other; i
       the title becomes the day the task is created (`Dependency check {date}` → `Dependency check 2026-12-28`).
     - **When**: every few hours (1 to 168), every day at a time, or every week on a day at a time.
     - **Working directory** and **agent** (or any agent), as for any task.
+    - **Labels**: every task it creates carries them, so `label:weekly` in the board's filter finds them all.
     - **In To do** or **In Backlog**: where the task goes.
     - **Skip while the last one is open** (on by default).
 
@@ -36,7 +37,7 @@ ordinary task on a schedule. In *To do*, the agents pick it up like any other; i
     goatboard schedule pause 3          # or resume 3, rm 3
     ```
     `--every` is `day` (or `daily`), `week` (or `weekly`) or `hours`; `--day` is `mon` … `sun`; `--backlog` puts the
-    tasks in *Backlog*; `--always` turns off skipping while the last one is open. `-d`, `-a`, `-p`, `-t` and
+    tasks in *Backlog*; `--always` turns off skipping while the last one is open. `-d`, `-a`, `-p`, `-t`, `-l` and
     `--workdir` are as for `board add`. `--template <name>` starts from a [task template](/guides/task-templates):
     it fills what is not given, the title too.
   </Tab>

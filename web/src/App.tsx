@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   type Agent,
   type AgentConfig,
@@ -152,6 +152,7 @@ const stroke = { stroke: "currentColor", strokeWidth: 1.5, fill: "none", strokeL
 const Icon = {
   plus: svg(14, <path d="M8 3.5v9M3.5 8h9" {...stroke} strokeWidth={1.7} />),
   close: svg(14, <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" {...stroke} strokeWidth={1.7} />),
+  download: svg(14, <path d="M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10" {...stroke} strokeWidth={1.5} />),
   search: svg(
     14,
     <>
@@ -589,7 +590,10 @@ export default function App() {
       if (view.kind === "agent" && t.assignee !== view.name && t.claimed_by !== view.name && running.get(t.id)?.agent !== view.name) return false;
       if (hideDone && t.status === "done" && view.kind !== "needs") return false;
       if (!q) return true;
+      // label:x shows the tasks carrying that label; plain text matches labels too
+      if (q.startsWith("label:")) return t.labels.includes(q.slice(6).trim().replace(/\s+/g, "-"));
       return (
+        t.labels.some((l) => l.includes(q)) ||
         t.title.toLowerCase().includes(q) ||
         `#${t.id}` === q ||
         t.type === q ||
@@ -1511,12 +1515,79 @@ function SyncButton({ guard, run, disabled }: { guard: Guard; run: () => Promise
   );
 }
 
+/** A label as the board stores it: trimmed, lowercase, spaces as dashes. */
+const normLabel = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "-");
+let labelSuggestions: Promise<string[]> | null = null;
+/** The labels in use, for suggestions: asked once per page load, and again after a label is added. */
+const knownLabels = (fresh = false) => {
+  if (fresh || !labelSuggestions)
+    labelSuggestions = api.labels().then(
+      (l) => l.map((x) => x.label),
+      () => [],
+    );
+  return labelSuggestions;
+};
+
+/** Labels as chips, each with ×, and a box to add one (Enter or comma), suggesting the labels in use. */
+function LabelEditor({ value, onChange }: { value: string[]; onChange: (labels: string[]) => void }) {
+  const { t: L } = usePrefs();
+  const [text, setText] = useState("");
+  const [known, setKnown] = useState<string[]>([]);
+  const listId = useId();
+  useEffect(() => {
+    knownLabels().then(setKnown);
+  }, []);
+  const add = (raw: string) => {
+    const next = raw.split(",").map(normLabel).filter(Boolean);
+    setText("");
+    if (!next.length) return;
+    onChange([...new Set([...value, ...next])].sort());
+    knownLabels(true).then(setKnown);
+  };
+  return (
+    <span className="label-editor">
+      {value.map((l) => (
+        <span key={l} className="label-chip">
+          {l}
+          <button type="button" aria-label={L.labelRemove(l)} onClick={() => onChange(value.filter((x) => x !== l))}>
+            ×
+          </button>
+        </span>
+      ))}
+      <input
+        list={listId}
+        value={text}
+        placeholder={value.length ? "+" : L.labelAdd}
+        aria-label={L.labelAdd}
+        maxLength={32}
+        onChange={(e) => (e.target.value.endsWith(",") ? add(e.target.value) : setText(e.target.value))}
+        onBlur={() => text.trim() && add(text)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            // inside a form, Enter adds the label rather than submitting
+            e.preventDefault();
+            e.stopPropagation();
+            add(text);
+          } else if (e.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
+        }}
+      />
+      <datalist id={listId}>
+        {known
+          .filter((k) => !value.includes(k))
+          .map((k) => (
+            <option key={k} value={k} />
+          ))}
+      </datalist>
+    </span>
+  );
+}
+
 /** Task templates: named starting points the New task dialog and recurring tasks fill themselves from. */
 function TemplateSettings({ guard }: { guard: Guard }) {
   const { t: L } = usePrefs();
   const [list, setList] = useState<Template[] | null>(null);
   const [agents, setAgents] = useState<string[]>([]);
-  const blank = { name: "", title: "", description: "", type: "task" as TaskType, priority: 0, assignee: "", workdir: "" };
+  const blank = { name: "", title: "", description: "", type: "task" as TaskType, priority: 0, assignee: "", workdir: "", labels: [] as string[] };
   const [f, setF] = useState(blank);
   const [editing, setEditing] = useState<number | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
@@ -1590,6 +1661,10 @@ function TemplateSettings({ guard }: { guard: Guard }) {
             />
           </div>
           <div className="sch-when">
+            <span className="sch-label">{L.labelsLabel}</span>
+            <LabelEditor value={f.labels} onChange={(labels) => set({ labels })} />
+          </div>
+          <div className="sch-when">
             <button type="submit" className="btn primary" disabled={!f.name.trim()}>
               {editing ? L.tplSave : L.tplAdd}
             </button>
@@ -1612,6 +1687,7 @@ function TemplateSettings({ guard }: { guard: Guard }) {
                 <span className="set-hint">
                   {L.taskType[t.type]} · {L.priorityOpt(t.priority)}
                   {t.assignee ? ` · ${t.assignee}` : ""}
+                  {t.labels.length ? ` · ${t.labels.join(", ")}` : ""}
                   {t.title.trim() ? ` · “${t.title.trim()}”` : ""}
                 </span>
               </div>
@@ -1630,6 +1706,7 @@ function TemplateSettings({ guard }: { guard: Guard }) {
                       priority: t.priority,
                       assignee: t.assignee ?? "",
                       workdir: t.workdir ?? "",
+                      labels: t.labels,
                     });
                   }}
                 >
@@ -1675,6 +1752,7 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
     skip: true,
     type: "task" as TaskType,
     priority: 0,
+    labels: [] as string[],
   };
   const [f, setF] = useState(blank);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -1716,6 +1794,7 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
                   skip_if_open: f.skip,
                   type: f.type,
                   priority: f.priority,
+                  labels: f.labels,
                 })
                 .then(() => {
                   setF(blank);
@@ -1738,6 +1817,7 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
                     priority: t.priority,
                     assignee: t.assignee ?? "",
                     workdir: t.workdir ?? f.workdir,
+                    labels: t.labels,
                   });
               }}
             >
@@ -1802,6 +1882,10 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
                 </button>
               ))}
             </div>
+          </div>
+          <div className="sch-when">
+            <span className="sch-label">{L.labelsLabel}</span>
+            <LabelEditor value={f.labels} onChange={(labels) => set({ labels })} />
           </div>
           <label className="switch compact">
             <input type="checkbox" checked={f.skip} onChange={(e) => set({ skip: e.target.checked })} />
@@ -2325,6 +2409,11 @@ function Row({
           </span>
         )}
         <span className="title-text">{t.title}</span>
+        {t.labels.map((l) => (
+          <span key={l} className="label-chip">
+            {l}
+          </span>
+        ))}
         {parent && (
           <span className="row-parent" title={parent.title}>
             {Icon.sub}
@@ -2758,6 +2847,10 @@ function TaskDetailView({
                 onSelect: () => save({ priority: p }),
               }))}
             />
+          </dd>
+          <dt>{L.labelsLabel}</dt>
+          <dd className="static wrap">
+            <LabelEditor value={t.labels} onChange={(labels) => save({ labels })} />
           </dd>
           {t.claimed_by && (
             <>
@@ -3984,6 +4077,7 @@ function NewTask({
     type: (initial.type ?? "task") as TaskType,
     parent_id: initial.parent_id ?? null,
     depends_on: [] as number[],
+    labels: [] as string[],
   });
   const open = tasks.filter((t) => t.status !== "done");
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -4001,6 +4095,7 @@ function NewTask({
       priority: t.priority,
       assignee: t.assignee ?? "",
       workdir: t.workdir ?? f.workdir,
+      labels: [...new Set([...f.labels, ...t.labels])].sort(),
     });
   const saveAsTemplate = () => {
     const name = window.prompt(L.tplNamePrompt)?.trim();
@@ -4015,6 +4110,7 @@ function NewTask({
           priority: f.priority,
           assignee: f.assignee || null,
           workdir: f.workdir.trim() || null,
+          labels: f.labels,
         })
         .then((t) => {
           setTemplates([...templates, t]);
@@ -4145,6 +4241,11 @@ function NewTask({
               onSelect: () => setF({ ...f, priority: p }),
             }))}
           />
+        </div>
+
+        <div className="field">
+          <span className="label">{L.labelsLabel}</span>
+          <LabelEditor value={f.labels} onChange={(labels) => setF({ ...f, labels })} />
         </div>
 
         <label className="field">
@@ -4283,6 +4384,7 @@ function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
 function SecurityStats({ tick, onOpen }: { tick: number; onOpen: (id: number) => void }) {
   const { t: L } = usePrefs();
   const [m, setM] = useState<FindingMetrics | null>(null);
+  const [exporting, setExporting] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick is the refetch trigger for live board events
   useEffect(() => {
     api
@@ -4309,6 +4411,114 @@ function SecurityStats({ tick, onOpen }: { tick: number; onOpen: (id: number) =>
       )}
       <span className="muted">{L.fixedVerified(m.fixed, m.verified)}</span>
       <span className="muted">· {L.meanFix(m.mean_days_to_fix)}</span>
+      <button type="button" className="btn ghost tiny" onClick={() => setExporting(true)}>
+        {Icon.download}
+        {L.exportReport}
+      </button>
+      {exporting && <ReportDialog onClose={() => setExporting(false)} />}
+    </div>
+  );
+}
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Exports the security report (GET /api/findings/report) as PDF, HTML or Markdown, for a period. */
+function ReportDialog({ onClose }: { onClose: () => void }) {
+  const { t: L, lang } = usePrefs();
+  const today = isoDay(new Date());
+  const daysAgo = (n: number) => isoDay(new Date(Date.now() - n * 86_400_000));
+  const [format, setFormat] = useState<"pdf" | "html" | "md">("pdf");
+  const [since, setSince] = useState(daysAgo(30));
+  const [until, setUntil] = useState(today);
+  const [min, setMin] = useState<Severity>("info");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { blob, name } = await api.findingsReport({ format, since, until, min_severity: min, lang });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="modal" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        <div className="modal-head">
+          <span className="modal-crumb">{L.exportReport}</span>
+          <span className="grow" />
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={L.close}>
+            {Icon.close}
+          </button>
+        </div>
+        <p className="hint report-hint">{L.reportHint}</p>
+        <div className="field">
+          <span className="label">{L.reportFormat}</span>
+          <div className="seg">
+            {(["pdf", "html", "md"] as const).map((f) => (
+              <button type="button" key={f} className={format === f ? "on" : ""} onClick={() => setFormat(f)}>
+                {f === "md" ? "Markdown" : f.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <span className="label">{L.reportPeriod}</span>
+          <div className="seg">
+            {[7, 30, 90, 365].map((n) => (
+              <button
+                type="button"
+                key={n}
+                className={since === daysAgo(n) && until === today ? "on" : ""}
+                onClick={() => {
+                  setSince(daysAgo(n));
+                  setUntil(today);
+                }}
+              >
+                {L.lastNDays(n)}
+              </button>
+            ))}
+          </div>
+          <span className="report-dates">
+            <input type="date" value={since} max={until} onChange={(e) => setSince(e.target.value)} aria-label={L.reportFrom} />
+            <span className="muted">–</span>
+            <input type="date" value={until} min={since} max={today} onChange={(e) => setUntil(e.target.value)} aria-label={L.reportTo} />
+          </span>
+        </div>
+        <div className="field">
+          <span className="label">{L.reportMinSeverity}</span>
+          <div className="seg">
+            {SEVERITIES.map((s) => (
+              <button type="button" key={s} className={min === s ? "on" : ""} onClick={() => setMin(s)}>
+                {L.severity[s]}
+              </button>
+            ))}
+          </div>
+        </div>
+        {error && <p className="form-error">{error}</p>}
+        <div className="modal-foot">
+          <span className="grow" />
+          <button type="button" className="btn ghost" onClick={onClose}>
+            {L.cancel}
+          </button>
+          <button type="submit" className="btn primary" disabled={busy || !since || !until}>
+            {L.download}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

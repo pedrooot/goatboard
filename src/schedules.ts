@@ -21,6 +21,8 @@ export interface Schedule {
   priority: number;
   assignee: string | null;
   workdir: string | null;
+  /** labels the created task gets */
+  labels: string[];
   /** where the created task goes */
   status: "todo" | "backlog";
   cadence: Cadence;
@@ -57,6 +59,9 @@ board.db.exec(`
     created_at INTEGER NOT NULL
   );
 `);
+// boards that made the table before labels
+if (!(board.db.prepare("PRAGMA table_info(schedules)").all() as { name: string }[]).some((c) => c.name === "labels"))
+  board.db.exec("ALTER TABLE schedules ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'");
 
 /** More than this many schedules is a mistake, not a plan. */
 export const MAX_SCHEDULES = 100;
@@ -103,6 +108,7 @@ export function nextAt(c: Cadence, from: number): number {
 const row = (r: Record<string, unknown>): Schedule => ({
   ...(r as unknown as Schedule),
   cadence: JSON.parse(String(r.cadence)) as Cadence,
+  labels: JSON.parse(String(r.labels || "[]")) as string[],
   enabled: !!r.enabled,
   skip_if_open: !!r.skip_if_open,
 });
@@ -146,6 +152,7 @@ function check(p: ScheduleInput) {
       if (v.length > 500) throw new board.BoardError(`${k} is at most 500 characters`);
       out[k] = v || null;
     }
+  if (p.labels !== undefined) out.labels = board.normalizeLabels(p.labels);
   if (p.status !== undefined) {
     if (p.status !== "todo" && p.status !== "backlog") throw new board.BoardError("status must be todo or backlog");
     out.status = p.status;
@@ -171,8 +178,8 @@ export function createSchedule(p: ScheduleInput, actor = "human"): Schedule {
   const now = Date.now();
   const r = board.db
     .prepare(
-      `INSERT INTO schedules (title, description, type, priority, assignee, workdir, status, cadence, enabled, skip_if_open, next_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO schedules (title, description, type, priority, assignee, workdir, status, cadence, enabled, skip_if_open, next_at, created_at, labels)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
     .get(
       v.title as string,
@@ -187,6 +194,7 @@ export function createSchedule(p: ScheduleInput, actor = "human"): Schedule {
       v.skip_if_open === false ? 0 : 1,
       nextAt(v.cadence as Cadence, now),
       now,
+      JSON.stringify(v.labels ?? []),
     ) as { id: number };
   const s = getSchedule(r.id);
   board.emit("schedule.created", actor, null, s);
@@ -256,6 +264,7 @@ export function runSchedule(id: number, actor = "schedule", force = false): RunR
         assignee: s.assignee,
         workdir: s.workdir,
         status: s.status,
+        labels: s.labels,
       },
       actor,
     );

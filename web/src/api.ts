@@ -26,6 +26,8 @@ export interface Task {
   description: string;
   status: Status;
   type: TaskType;
+  /** lowercase, sorted */
+  labels: string[];
   assignee: string | null;
   parent_id: number | null;
   priority: number;
@@ -361,6 +363,7 @@ export interface Template {
   priority: number;
   assignee: string | null;
   workdir: string | null;
+  labels: string[];
 }
 export type TemplateInput = Partial<Omit<Template, "id">>;
 
@@ -373,6 +376,7 @@ export interface Schedule {
   priority: number;
   assignee: string | null;
   workdir: string | null;
+  labels: string[];
   status: "todo" | "backlog";
   cadence: Cadence;
   enabled: boolean;
@@ -411,6 +415,7 @@ export const api = {
   removeDevinCredentials: () => req<DevinState>("DELETE", "/api/devin/credentials"),
   setDevin: (p: Partial<Omit<DevinState, "configured" | "org_id" | "sessions" | "credentials">>) => req<DevinState>("PATCH", "/api/devin", p),
   devinSync: () => req<DevinSync[]>("POST", "/api/devin/sync", {}),
+  labels: () => req<{ label: string; count: number }[]>("GET", "/api/labels"),
   templates: () => req<Template[]>("GET", "/api/templates"),
   createTemplate: (p: TemplateInput) => req<Template>("POST", "/api/templates", p),
   updateTemplate: (id: number, p: TemplateInput) => req<Template>("PATCH", `/api/templates/${id}`, p),
@@ -441,6 +446,13 @@ export const api = {
     req<ImportResult>("POST", "/api/findings/import", b),
   dismiss: (id: number, reason: string) => req<Finding>("POST", `/api/tasks/${id}/dismiss`, { reason }),
   metrics: () => req<FindingMetrics>("GET", "/api/findings/metrics"),
+  /** The security report as a file (report.ts on the server). */
+  findingsReport: async (q: { format: "pdf" | "html" | "md"; since: string; until: string; min_severity: Severity; lang: string }) => {
+    const res = await fetch(`/api/findings/report?${new URLSearchParams(q)}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
+    const name = res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ?? `security-report.${q.format}`;
+    return { blob: await res.blob(), name };
+  },
   securityApprove: (id: number) => req<Task>("POST", `/api/tasks/${id}/security-approval`, {}),
   restore: (id: number) => req<Finding>("DELETE", `/api/tasks/${id}/dismiss`),
 };

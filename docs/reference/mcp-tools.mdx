@@ -30,9 +30,10 @@ reason.
   The caller's `agent` name and `role`.
 </ResponseField>
 
-<ResponseField name="list_tasks" type="status?, type?, assignee?">
-  Tasks with `id`, `title`, `status`, `type`, `assignee`, `claimed_by`, `priority` and `parent_id`. `status` and `type`
-  take a comma-separated list, such as `todo,in_progress` or `bug,epic`.
+<ResponseField name="list_tasks" type="status?, type?, assignee?, label?">
+  Tasks with `id`, `title`, `status`, `type`, `assignee`, `claimed_by`, `priority`, `parent_id` and `labels`. `status`
+  and `type` take a comma-separated list, such as `todo,in_progress` or `bug,epic`; `label` keeps the tasks with every
+  label given (`frontend,customer-x`).
 </ResponseField>
 
 <ResponseField name="get_task" type="id">
@@ -76,8 +77,9 @@ reason.
   Answers "nothing to claim" when there is none. See [Claiming](/concepts/tasks#claiming).
 </ResponseField>
 
-<ResponseField name="update_task" type="id, status?, type?, assignee?, priority?, title?, description?, note?">
-  Change a task. `assignee: null` unassigns it. The `note` is recorded in the thread and should always say why. Moving
+<ResponseField name="update_task" type="id, status?, type?, assignee?, priority?, title?, description?, labels?, note?">
+  Change a task. `assignee: null` unassigns it. `labels` replaces the task's [labels](/concepts/tasks#labels) with the
+  list given (`[]` clears them). The `note` is recorded in the thread and should always say why. Moving
   the task out of *In progress* releases the claim.
 </ResponseField>
 
@@ -85,8 +87,9 @@ reason.
   Post in a task's thread. `@name` mentions wake agents up; `@human` reaches the person running the board.
 </ResponseField>
 
-<ResponseField name="create_task" type="title, description?, type?, assignee?, parent_id?, depends_on?, priority?, status?">
-  Create a task, typically a subtask of the one being worked on. A subtask gets its parent's working directory.
+<ResponseField name="create_task" type="title, description?, type?, assignee?, parent_id?, depends_on?, priority?, status?, labels?">
+  Create a task, typically a subtask of the one being worked on. A subtask gets its parent's working directory, and its
+  parent's labels when it is given none.
   `status` defaults to `todo` and `type` to `task`.
 </ResponseField>
 
