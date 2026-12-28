@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { HOME } from "./paths.ts";
 
 /**
  * Who may use the board. Listening on 127.0.0.1 keeps other machines out, but not other accounts on
@@ -10,8 +11,7 @@ import { join, resolve } from "node:path";
  * - a run token, made for one agent run and forgotten when it ends: that agent, on /mcp only.
  */
 
-const ROOT = resolve(import.meta.dirname, "..");
-export const TOKEN_FILE = process.env.BOARD_TOKEN_FILE ?? join(ROOT, "board.token");
+export const TOKEN_FILE = process.env.BOARD_TOKEN_FILE ?? join(HOME, "board.token");
 /** The cookie the UI keeps the board token in. */
 export const COOKIE = "board_session";
 

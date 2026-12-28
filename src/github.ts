@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import * as board from "./db.ts";
 import { CI_FILES, ciIncludes, gitlabForge, isGitlabHost, LOG_CHECKS, type PrFeedback, parseRemote, tail } from "./gitlab.ts";
+import { HOME } from "./paths.ts";
 import { isMirror, localPath } from "./remote.ts";
 
 /**
@@ -27,7 +28,7 @@ const merging = () => prMode() === "ask" || prMode() === "auto";
 /** How long an approved merge waits for its checks before the board gives up and asks the person. */
 const CHECKS_TIMEOUT_MS = 60 * 60_000;
 
-const WORKTREES = resolve(import.meta.dirname, "..", ".worktrees");
+const WORKTREES = join(HOME, ".worktrees");
 
 /**
  * Files a pushed branch may not change: a GitHub workflow or a GitLab pipeline on a pushed branch runs with the

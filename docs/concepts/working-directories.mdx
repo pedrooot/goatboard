@@ -10,7 +10,7 @@ parent and all its subtasks, and their reviews, work in the same place.
   <Tab title="A git repository">
     The first run for a top-level task `#N` creates a git worktree for it:
 
-    - **Folder**: `.worktrees/<repository folder name>-task-N`, inside GoatBoard's own folder.
+    - **Folder**: `.worktrees/<repository folder name>-task-N`, inside the [board's home](/reference/configuration#where-the-board-keeps-its-state) (`~/.goatboard`, or the checkout).
     - **Branch**: `board/task-N`, or reused if it already exists. With an `origin`, the board fetches it and creates
       the branch from origin's default branch (`origin/HEAD`, else `origin/main` or `origin/master`), not from your
       local checkout. If the fetch fails, it uses origin's last known state. Without an `origin`, the branch starts
@@ -35,7 +35,7 @@ parent and all its subtasks, and their reviews, work in the same place.
     and there is no branch to review, so use this only for folders you can afford to have edited.
   </Tab>
   <Tab title="Nothing">
-    Without a working directory, agents get a scratch folder: `workspaces/task-N` inside GoatBoard's folder, again one
+    Without a working directory, agents get a scratch folder: `workspaces/task-N` in the board's home, again one
     per top-level task.
   </Tab>
 </Tabs>

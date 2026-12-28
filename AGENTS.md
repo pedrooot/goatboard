@@ -48,6 +48,8 @@ src/
 ├── devin.ts       # Devin Security: findings sync, remediate, hand-off sessions (the person only)
 ├── diff.ts        # A task's changes for the panel: the branch's diff, with the board's own safe git
 ├── cli.ts         # `board` CLI over the REST API
+├── main.ts        # `goatboard` command of the npm package: the server, or a CLI command
+├── paths.ts       # The board's home: checkout, ~/.goatboard (installed) or BOARD_HOME
 └── *.test.ts      # Tests next to the code
 agents/            # The agents the runner launches (planner, dev, reviewer)
 web/src/           # UI: App.tsx, api.ts, index.css
@@ -56,7 +58,10 @@ scripts/           # check-commits.sh (Conventional Commits)
 ```
 
 Runtime state, all ignored by git: `board.db`, `logs/`, `.worktrees/`,
-`workspaces/`, `web/dist/`.
+`workspaces/`, `web/dist/`, `dist/`. It lives in the board's home (`src/paths.ts`):
+the checkout when running from source, `~/.goatboard` when installed from npm,
+or `BOARD_HOME`. Never build a path from `import.meta.dirname` for state; use
+`HOME` from `paths.ts`.
 
 ## Commands
 

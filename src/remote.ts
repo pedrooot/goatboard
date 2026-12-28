@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, realpathSync, renameSync, rmSync } from "node:fs
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { HOME } from "./paths.ts";
 
 /**
  * Repositories on another machine. A task whose workdir is `ssh://[user@]host[:port]/path/to/repo` works on a clone
@@ -17,7 +18,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 
 /** Where the clones live. */
-export const MIRRORS = resolve(process.env.BOARD_MIRRORS_DIR ?? join(import.meta.dirname, "..", ".mirrors"));
+export const MIRRORS = resolve(process.env.BOARD_MIRRORS_DIR ?? join(HOME, ".mirrors"));
 
 export interface SshTarget {
   user?: string;

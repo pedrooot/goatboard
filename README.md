@@ -104,14 +104,22 @@ You need **Node.js 24 or later**, **git**, and the **`claude` CLI** signed in (t
 `PATH`, with whatever account or API key it uses), the **`codex` CLI** for agents on OpenAI Codex, the **`gemini` CLI** for agents on Gemini CLI, the **`opencode` CLI** for agents on OpenCode, the **`copilot` CLI** for agents on GitHub Copilot CLI, or the **`cursor-agent` CLI** for agents on Cursor CLI.
 
 ```bash
+npx goatboard    # serves the board on :7777 and prints a sign-in link
+```
+
+The board keeps its state (database, token, agent files, logs, worktrees) in `~/.goatboard`. `npm install -g goatboard`
+gives you the `goatboard` command for good; `goatboard ls`, `goatboard add "…"` and the rest are the
+[CLI](https://goatboard.mintlify.site/guides/cli). To run it from source instead:
+
+```bash
 git clone https://github.com/pedrooot/goatboard.git
 cd goatboard
 npm install      # also installs the UI in web/
-npm start        # builds the UI, serves it on :7777 and prints a sign-in link
+npm start        # builds the UI and serves it on :7777; state stays in the checkout
 ```
 
-1. Open the link `npm start` prints (`http://localhost:7777/?token=…`) to sign the browser in; `npm run board -- url`
-   prints it again, and `open "$(npm run -s board -- url)"` opens it (`xdg-open` on Linux). Press <kbd>C</kbd> to create a task. Add a repository path as its working directory if the agents should work on
+1. Open the link the board prints (`http://localhost:7777/?token=…`) to sign the browser in; `goatboard url`
+   (`npm run board -- url` from source) prints it again, and `open "$(goatboard url)"` opens it (`xdg-open` on Linux). Press <kbd>C</kbd> to create a task. Add a repository path as its working directory if the agents should work on
    code, and leave it unassigned so the planner picks it up.
 2. Turn on the switch at the bottom of the sidebar. The agents start working.
 3. Open the task to follow each run live. When it reaches *Done*, review the `board/task-N` branch and merge it.
@@ -145,10 +153,10 @@ security reviewer template, and edit or delete them later from the **⋯** next 
 **The `board` CLI**
 
 ```bash
-npm run board -- add "Fix the login" -a dev -p 2
-npm run board -- ls --status todo,in_progress
-npm run board -- comment 3 "@dev use the rate limiter"
-npm run board -- mv 3 done -m "ok"
+goatboard add "Fix the login" -a dev -p 2
+goatboard ls --status todo,in_progress
+goatboard comment 3 "@dev use the rate limiter"
+goatboard mv 3 done -m "ok"
 ```
 
 [CLI reference →](https://goatboard.mintlify.site/guides/cli)

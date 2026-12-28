@@ -1,0 +1,79 @@
+name: Publish
+
+# Publishes a GitHub release to npm as the `goatboard` package. release.yml makes the release (with
+# RELEASE_PLEASE_TOKEN, so this workflow runs); this checks out its tag, builds it and runs `npm publish`.
+#
+# There is no npm token: npm trusts this workflow (Trusted publishing, set on npmjs.com for pedrooot/goatboard and
+# publish.yml) through GitHub's OIDC token, and attaches a signed provenance statement tying the package to this
+# repository, workflow and commit. npm cannot trust a workflow for a package that does not exist yet, so the very
+# first version is published by hand (CONTRIBUTING.md, "Publishing to npm"); until then this job says so and stops.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (vX.Y.Z)
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::not a release tag: $TAG"
+            exit 1
+          fi
+      - name: Check out the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - name: Decide whether to publish
+        id: decide
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::package.json says $version, the tag says $TAG"
+            exit 1
+          fi
+          if ! npm view goatboard version >/dev/null 2>&1; then
+            echo "::warning::goatboard is not on npm yet: publish the first version by hand and set up Trusted publishing (CONTRIBUTING.md, Publishing to npm)"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          elif npm view "goatboard@$version" version >/dev/null 2>&1; then
+            echo "goatboard@$version is already on npm"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install
+        if: steps.decide.outputs.go == 'true'
+        run: npm ci
+      - name: Test
+        if: steps.decide.outputs.go == 'true'
+        run: npm test
+      - name: Publish
+        if: steps.decide.outputs.go == 'true'
+        # npm 11.5.1 or later exchanges the OIDC token itself; prepack builds dist/ and web/dist/
+        run: npm publish --provenance --access public

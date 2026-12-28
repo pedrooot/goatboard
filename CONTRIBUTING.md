@@ -117,6 +117,8 @@ Releases are made by [release-please](https://github.com/googleapis/release-plea
    named `GoatBoard X.Y.Z`. release-please names it after the tag and has no
    setting for that, so the workflow's last step renames any release still
    called `vX.Y.Z`.
+4. Publishing the release publishes it to npm too: see
+   [Publishing to npm](#publishing-to-npm).
 
 The changelog shows `feat`, `fix`, `perf` and `deps` commits, so their subjects
 should read well to users.
@@ -125,6 +127,43 @@ The workflow needs a `RELEASE_PLEASE_TOKEN` secret: a fine-grained token for
 this repository with *Contents* and *Pull requests* set to read and write.
 Without it, it falls back to the workflow's own token. A pull request opened
 that way runs no checks, and `main` requires them.
+
+## Publishing to npm
+
+Each GitHub release is published to npm as
+[`goatboard`](https://www.npmjs.com/package/goatboard) by
+`.github/workflows/publish.yml`: it checks out the release's tag, checks that
+`package.json` has the same version, runs the tests and `npm publish`. The
+`prepack` script builds the UI (`web/dist/`) and compiles the server to
+`dist/`; the package holds those, the default agents, the changelog and the
+notices (`files` in `package.json`). `npm pack --dry-run` lists them.
+
+There is no npm token. npm's **Trusted publishing** lets this workflow publish
+through GitHub's OIDC token and signs a provenance statement for each version.
+It is set on npmjs.com, in the package's **Settings → Trusted publishing**:
+GitHub Actions, organization or user `pedrooot`, repository `goatboard`,
+workflow `publish.yml`, no environment. Once it works, set **Publishing access**
+to *Require two-factor authentication and disallow tokens*.
+
+npm can only trust a workflow for a package that exists, so the first version
+was published by hand, from a clean checkout of its tag:
+
+```bash
+git checkout vX.Y.Z && npm ci && npm publish --access public
+```
+
+Until then the workflow warns and stops. To publish a release again (if the
+workflow failed), run **Publish** from the Actions tab with its tag; a version
+already on npm is skipped.
+
+Installed from npm, the board runs the compiled `dist/` and keeps its state in
+`~/.goatboard` (`src/paths.ts`). Before a release that changes paths or the
+package's files, try the package for real:
+
+```bash
+npm pack && npm i -g --prefix /tmp/gb ./goatboard-*.tgz
+HOME=/tmp/gb-home PORT=7798 /tmp/gb/bin/goatboard
+```
 
 ## Continuous integration
 

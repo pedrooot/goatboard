@@ -52,7 +52,7 @@ is anything with `..` in its path or a host that starts with `-`.
 
 ### The clone
 
-The clones live in `.mirrors/<host>[-port]/<path>` inside GoatBoard's folder (or `BOARD_MIRRORS_DIR`), one per
+The clones live in `.mirrors/<host>[-port]/<path>` in the [board's home](/reference/configuration#where-the-board-keeps-its-state) (or `BOARD_MIRRORS_DIR`), one per
 repository, shared by every task on it. Each run fetches the server's default branch first, so new branches start from
 what is on the server now. Your own copies of the repository, here or on the server, are never touched.
 
@@ -113,7 +113,7 @@ from your machine. Everything works as on a laptop, with working directories on 
     ```bash
     ssh -N -L 7777:127.0.0.1:7777 you@server
     ```
-    Then open `http://localhost:7777/?token=…`, with the link `npm run board -- url` prints on the server.
+    Then open `http://localhost:7777/?token=…`, with the link `goatboard url` prints on the server.
   </Step>
 </Steps>
 

@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { AGENTS_DIR } from "./paths.ts";
 
 /** Where the runner reads agent definitions from; the UI's agent editor writes here too. */
-export const AGENTS_DIR = process.env.BOARD_AGENTS_DIR ?? join(resolve(import.meta.dirname, ".."), "agents");
+export { AGENTS_DIR };
 
 export interface AgentConfig {
   name: string;

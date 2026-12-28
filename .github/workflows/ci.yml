@@ -187,6 +187,32 @@ jobs:
           curl -sf http://127.0.0.1:7777/ | grep -q '<div id="root">'
           echo "server answered"
 
+      # What `npx goatboard` gets: the packed tarball, installed in a fresh prefix, run from another folder with an
+      # empty home. It must serve the UI, answer the CLI and keep its state in ~/.goatboard.
+      - name: Pack, install and run the npm package
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          npm install -g --prefix "$RUNNER_TEMP/global" "$RUNNER_TEMP"/goatboard-*.tgz
+          export HOME="$RUNNER_TEMP/home" PORT=7798 BOARD_URL=http://127.0.0.1:7798
+          mkdir -p "$HOME"
+          cd "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/global/bin/goatboard"
+          "$bin" --version
+          "$bin" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for _ in $(seq 1 20); do
+            curl -sf http://127.0.0.1:7798/api/health && break
+            sleep 0.5
+          done
+          curl -sf http://127.0.0.1:7798/ | grep -q '<div id="root">'
+          "$bin" add "packaged smoke test"
+          "$bin" ls | grep -q "packaged smoke test"
+          test -f "$HOME/.goatboard/board.db"
+          test -f "$HOME/.goatboard/agents/dev.md"
+          test "$(stat -c %a "$HOME/.goatboard")" = 700
+          echo "the package works"
+
   audit:
     name: Audit
     runs-on: ubuntu-latest

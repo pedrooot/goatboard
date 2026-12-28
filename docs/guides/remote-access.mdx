@@ -32,7 +32,7 @@ ssh -N -L 7777:127.0.0.1:7777 you@board-machine
 ```
 
 Then open `http://localhost:7777/?token=…` there. To the board, the requests come from `localhost`, so it needs no
-setting. Run `npm run board -- url` on the board's machine to print the link.
+setting. Run `goatboard url` on the board's machine to print the link.
 
 ## Tailscale
 
@@ -98,5 +98,5 @@ The [CLI](/guides/cli) and external MCP clients take the board's address too. Po
 with the board token:
 
 ```bash
-BOARD_URL=https://board-machine.example.ts.net BOARD_TOKEN=… npm run board -- ls
+BOARD_URL=https://board-machine.example.ts.net BOARD_TOKEN=… goatboard ls
 ```

@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { DatabaseSync } from "node:sqlite";
+import { DB_FILE } from "./paths.ts";
 
 export const STATUSES = ["backlog", "todo", "in_progress", "review", "blocked", "done"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -119,7 +120,7 @@ const LEASE_MS = 10 * 60 * 1000;
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
 
-const db = new DatabaseSync(process.env.BOARD_DB ?? "board.db");
+const db = new DatabaseSync(DB_FILE);
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;

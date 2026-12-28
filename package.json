@@ -4,9 +4,9 @@
   "description": "Local task board where Claude Code and Codex agents plan, build, review and secure your work: scanner findings become tasks, with a security gate and an audit log",
   "scripts": {
     "dev": "concurrently -k -n api,ui -c blue,magenta \"node --watch-path=src --watch-preserve-output src/server.ts\" \"npm --prefix web run dev\"",
-    "start": "npm run build && node src/server.ts",
+    "start": "npm --prefix web run build && node src/server.ts",
     "serve": "node src/server.ts",
-    "build": "npm --prefix web run build",
+    "build": "npm --prefix web run build && npm run build:server",
     "board": "node src/cli.ts",
     "typecheck": "tsc --noEmit && cd web && npx tsc -b",
     "lint": "biome ci .",
@@ -14,9 +14,22 @@
     "test": "node --test \"src/**/*.test.ts\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"src/**/*.test.ts\" \"src/**/*.test.ts\"",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
-    "postinstall": "npm --prefix web ci"
+    "build:server": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "prepare": "npm --prefix web ci"
   },
-  "keywords": [],
+  "keywords": [
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "task-board",
+    "kanban",
+    "mcp",
+    "security",
+    "appsec",
+    "sarif",
+    "devsecops"
+  ],
   "author": "Pedro Martín González",
   "license": "Apache-2.0",
   "type": "module",
@@ -32,9 +45,8 @@
     "concurrently": "^10.1.0",
     "typescript": "^7.0.2"
   },
-  "private": true,
   "bin": {
-    "board": "src/cli.ts"
+    "goatboard": "dist/main.js"
   },
   "engines": {
     "node": ">=24"
@@ -46,5 +58,15 @@
   "homepage": "https://github.com/pedrooot/goatboard#readme",
   "bugs": {
     "url": "https://github.com/pedrooot/goatboard/issues"
+  },
+  "files": [
+    "dist/",
+    "web/dist/",
+    "agents/*.md",
+    "CHANGELOG.md",
+    "NOTICE"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

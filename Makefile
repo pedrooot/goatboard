@@ -66,7 +66,7 @@ check-secrets:
 
 ## clean: Remove build output, logs and agent worktrees (keeps board.db)
 clean:
-	rm -rf web/dist logs workspaces .worktrees
+	rm -rf web/dist dist logs workspaces .worktrees
 	@echo "board.db is kept; delete it yourself to start from an empty board."
 	@echo "Run 'git worktree prune' in the repositories the agents worked on."
 

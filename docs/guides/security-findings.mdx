@@ -50,7 +50,7 @@ Kubernetes), the region or namespace and the resource.
   <Tab title="CLI">
     From the repository you scanned:
     ```bash
-    npm run board -- import semgrep.sarif
+    goatboard import semgrep.sarif
     ```
     `--workdir` sets another folder (the default is the current one), `--min-severity` the lowest severity to keep,
     `--limit` the most new tasks (default 100, the most severe first) and `--format` the format, if it is not detected.
@@ -126,7 +126,7 @@ The same rules for secrets, snippets and untrusted text apply as for any import.
 
 ## Dismissing
 
-Not every finding is real. Open the task and click **Dismiss**, or run `npm run board -- dismiss <id> -m "<reason>"`,
+Not every finding is real. Open the task and click **Dismiss**, or run `goatboard dismiss <id> -m "<reason>"`,
 and say why: a false positive, an accepted risk. The task moves to *Done*, the reason goes in its thread, and later
 scans leave the finding alone. **Restore** undoes it and moves the task back to *Backlog*.
 

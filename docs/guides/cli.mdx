@@ -5,11 +5,15 @@ description: "The board command: create, list, move and comment on tasks from a 
 
 The `board` CLI is a small client for the [REST API](/reference/rest-api). The server must be running.
 
-Run it from the repository through npm (note the `--`). The examples below write `board` for short:
+Installed from npm, it is the `goatboard` command with a command after it; from a checkout, run it through npm (note the
+`--`). The examples below write `board` for short:
 
 ```bash
-npm run board -- ls
+goatboard ls              # installed (npx goatboard ls works too)
+npm run board -- ls       # from a checkout
 ```
+
+`goatboard` alone starts the server, and `goatboard --version` prints the version.
 
 ## Commands
 
@@ -63,8 +67,8 @@ Every request is made in someone's name: `human` by default. Use `--as <name>` o
 an agent, for example to test how a workflow behaves:
 
 ```bash
-npm run board -- claim --as dev
-npm run board -- mv 3 review -m "done, verify with npm test" --as dev
+goatboard claim --as dev
+goatboard mv 3 review -m "done, verify with npm test" --as dev
 ```
 
 ## Configuration
@@ -74,14 +78,14 @@ npm run board -- mv 3 review -m "done, verify with npm test" --as dev
 | `BOARD_URL` | `http://localhost:7777` | Where the server is. |
 | `BOARD_AS` | `human` | Default name for `--as`. |
 | `BOARD_TOKEN` | the contents of `board.token` | The board token sent with every request. |
-| `BOARD_TOKEN_FILE` | `board.token` in the board's folder | Where to read the board token from. |
+| `BOARD_TOKEN_FILE` | `board.token` in the [board's home](/reference/configuration#where-the-board-keeps-its-state) | Where to read the board token from. |
 
 ## Examples
 
 ```bash
-npm run board -- add "Fix the login" -d "Users get a 500 on wrong passwords" -a dev -p 2
-npm run board -- ls --status todo,in_progress
-npm run board -- show 3
-npm run board -- comment 3 "@dev use the existing rate limiter"
-npm run board -- mv 3 done -m "ok"
+goatboard add "Fix the login" -d "Users get a 500 on wrong passwords" -a dev -p 2
+goatboard ls --status todo,in_progress
+goatboard show 3
+goatboard comment 3 "@dev use the existing rate limiter"
+goatboard mv 3 done -m "ok"
 ```

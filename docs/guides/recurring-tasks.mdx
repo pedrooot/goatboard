@@ -25,14 +25,14 @@ ordinary task on a schedule. In *To do*, the agents pick it up like any other; i
   </Tab>
   <Tab title="CLI">
     ```bash
-    npm run board -- schedule add "Dependency check {date}" --every week --day mon --at 09:00 \
+    goatboard schedule add "Dependency check {date}" --every week --day mon --at 09:00 \
       -d "Run npm audit, fix what it finds and open a pull request." -a dev --workdir ~/code/shop
-    npm run board -- schedule add "Nightly secrets scan" --every day --at 02:30 --backlog
-    npm run board -- schedule add "Check the error dashboard" --every hours --hours 6 --always
+    goatboard schedule add "Nightly secrets scan" --every day --at 02:30 --backlog
+    goatboard schedule add "Check the error dashboard" --every hours --hours 6 --always
 
-    npm run board -- schedules                 # each one, its next run and its last task
-    npm run board -- schedule run 1            # create its task now
-    npm run board -- schedule pause 3          # or resume 3, rm 3
+    goatboard schedules                 # each one, its next run and its last task
+    goatboard schedule run 1            # create its task now
+    goatboard schedule pause 3          # or resume 3, rm 3
     ```
     `--every` is `day` (or `daily`), `week` (or `weekly`) or `hours`; `--day` is `mon` … `sun`; `--backlog` puts the
     tasks in *Backlog*; `--always` turns off skipping while the last one is open. `-d`, `-a`, `-p`, `-t` and

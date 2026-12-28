@@ -10,7 +10,10 @@ page is the short version.
 ## Stack
 
 - **Node.js 24+** running TypeScript directly (type stripping): only erasable syntax, imports with the `.ts` extension,
-  no build step for the server.
+  no build step for the server while you work on it. The npm package runs the same code compiled to `dist/`
+  (`npm run build:server`, `tsconfig.build.json`), because Node does not strip types inside `node_modules`. State goes
+  through `src/paths.ts`, never `import.meta.dirname`: see [where the board keeps its
+  state](/reference/configuration#where-the-board-keeps-its-state).
 - **Hono** on `@hono/node-server`, **`node:sqlite`**, Server-Sent Events.
 - **MCP** over streamable HTTP with `@modelcontextprotocol/sdk`.
 - **React 19 + Vite** for the UI in `web/`, plain CSS with design tokens, English and Spanish, light and dark themes.

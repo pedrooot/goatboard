@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { TOKEN_FILE } from "../auth.ts";
+import { HOME } from "../paths.ts";
 
 /** GoatBoard's own folder: logs, worktrees and workspaces live in it. */
-export const ROOT = resolve(import.meta.dirname, "..", "..");
+export const ROOT = HOME;
 export const LOG_DIR = join(ROOT, "logs");
 /** The board token's path, as the engines' permission rules name it. */
 export const TOKEN_PATH = resolve(TOKEN_FILE);
