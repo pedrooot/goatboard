@@ -1,5 +1,8 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import * as board from "./db.ts";
-import { listFindings, SEVERITIES, type Severity, SLA_DAYS } from "./findings.ts";
+import { getSlaDays, listFindings, SEVERITIES, type Severity } from "./findings.ts";
+import { HOME } from "./paths.ts";
 import { hex, INK, MUTED, type Para, PdfDoc, type Rgb } from "./pdf.ts";
 
 /**
@@ -76,6 +79,8 @@ export interface Report {
   until: number;
   lang: Lang;
   scope: { workdir: string | null; min_severity: Severity | null; labels: string[] };
+  /** the SLAs the report was made with, in days (null: none) */
+  sla_days: Record<Severity, number | null>;
   summary: {
     open: Record<Severity, number>;
     open_total: number;
@@ -126,6 +131,7 @@ export function parseOptions(q: Record<string, string | undefined>): ReportOptio
 export function buildReport(o: ReportOptions = {}, now = Date.now()): Report {
   const until = o.until ?? now;
   const since = o.since ?? until - 30 * DAY;
+  const slaDays = getSlaDays();
   const labelled = o.labels?.length ? new Set(board.listTasks({ label: o.labels.join(",") }).map((t) => t.id)) : null;
   const under = (w: string | null) => {
     if (!o.workdir) return true;
@@ -141,7 +147,7 @@ export function buildReport(o: ReportOptions = {}, now = Date.now()): Report {
   const open: OpenRow[] = all
     .filter((f) => f.state === "open")
     .map((f) => {
-      const sla = SLA_DAYS[f.severity as Severity];
+      const sla = slaDays[f.severity as Severity];
       const age = now - f.first_seen;
       return {
         task_id: f.task_id,
@@ -194,6 +200,7 @@ export function buildReport(o: ReportOptions = {}, now = Date.now()): Report {
     until,
     lang: o.lang ?? "en",
     scope: { workdir: o.workdir ?? null, min_severity: o.min_severity ?? null, labels: o.labels ?? [] },
+    sla_days: slaDays,
     summary: {
       open: Object.fromEntries(SEVERITIES.map((s) => [s, open.filter((f) => f.severity === s).length])) as Record<Severity, number>,
       open_total: open.length,
@@ -257,8 +264,8 @@ const WORDS = {
     reason: "Reason",
     by: "By",
     none: "None.",
-    notes:
-      "Open findings are as of the moment the report was made. A finding is fixed when its task is done, and verified when a later scan no longer reports it. SLAs: critical 7 days, high 30, medium 90, low 180.",
+    notes: (sla: string) =>
+      `Open findings are as of the moment the report was made. A finding is fixed when its task is done, and verified when a later scan no longer reports it. SLAs in days: ${sla}.`,
     openN: (n: number) => (n === 1 ? "1 open finding" : `${n} open findings`),
     noneOpen: "No open findings.",
     lateTail: (n: number) => `, ${n} past ${n === 1 ? "its" : "their"} SLA.`,
@@ -329,8 +336,8 @@ const WORDS = {
     reason: "Motivo",
     by: "Por",
     none: "Ninguno.",
-    notes:
-      "Los hallazgos abiertos son los del momento en que se generó el informe. Un hallazgo está arreglado cuando su tarea está hecha, y verificado cuando un escaneo posterior ya no lo detecta. SLA: crítico 7 días, alto 30, medio 90, bajo 180.",
+    notes: (sla: string) =>
+      `Los hallazgos abiertos son los del momento en que se generó el informe. Un hallazgo está arreglado cuando su tarea está hecha, y verificado cuando un escaneo posterior ya no lo detecta. SLA en días: ${sla}.`,
     openN: (n: number) => (n === 1 ? "1 hallazgo abierto" : `${n} hallazgos abiertos`),
     noneOpen: "Ningún hallazgo abierto.",
     lateTail: (n: number) => `, ${n} fuera de SLA.`,
@@ -369,6 +376,12 @@ const ymdhm = (ms: number) => {
   return `${ymd(ms)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 const fmt = (n: number | null) => (n == null ? "—" : String(n));
+
+/** How to read the report, with the SLAs it was made with. */
+function notes(r: Report) {
+  const w = WORDS[r.lang];
+  return w.notes(SEVERITIES.map((s) => `${w.sev[s].toLowerCase()} ${r.sla_days[s] ?? w.noSla}`).join(", "));
+}
 
 /** The lines that say what the report covers. */
 function meta(r: Report) {
@@ -422,7 +435,7 @@ export function toMarkdown(r: Report): string {
   out.push("", `## ${w.summary}`, "", `| | |`, `|---|--:|`);
   for (const [k, v] of figures(r)) out.push(`| ${k} | ${md(v)} |`);
   out.push("", `### ${w.bySeverity}`, "", `| ${w.severity} | ${w.count} | ${w.sla} |`, "|---|--:|--:|");
-  for (const s of SEVERITIES) out.push(`| ${w.sev[s]} | ${r.summary.open[s]} | ${SLA_DAYS[s] ?? w.noSla} |`);
+  for (const s of SEVERITIES) out.push(`| ${w.sev[s]} | ${r.summary.open[s]} | ${r.sla_days[s] ?? w.noSla} |`);
 
   out.push("", `## ${w.openTitle}`, "");
   if (!r.open.length) out.push(w.none);
@@ -448,7 +461,7 @@ export function toMarkdown(r: Report): string {
     out.push(`| ${w.severity} | ${w.task} | ${w.finding} | ${w.reason} | ${w.by} |`, "|---|--:|---|---|---|");
     for (const f of r.dismissed) out.push(`| ${w.sev[f.severity]} | #${f.task_id} | ${md(f.title)} | ${md(f.reason)} | ${md(f.by ?? "")} |`);
   }
-  out.push("", `_${w.notes}_`, "");
+  out.push("", `_${notes(r)}_`, "");
   return out.join("\n");
 }
 
@@ -594,7 +607,7 @@ export function toHtml(r: Report): string {
 ${section(1, w.sevTitle, w.nOpen(s.open_total))}
 <div class="bars">${SEVERITIES.map((x) => {
     const late = lateBy(r, x);
-    return `${tag(x)}<div class="track"><span class="fill" style="width:${s.open[x] ? Math.max(1.5, (s.open[x] / maxSev) * 100) : 0}%;background:${SEV_HEX[x]}"></span></div><div class="n">${s.open[x]}</div><div class="note${late ? " late" : ""}">${esc(w.slaNote(SLA_DAYS[x], late))}</div>`;
+    return `${tag(x)}<div class="track"><span class="fill" style="width:${s.open[x] ? Math.max(1.5, (s.open[x] / maxSev) * 100) : 0}%;background:${SEV_HEX[x]}"></span></div><div class="n">${s.open[x]}</div><div class="note${late ? " late" : ""}">${esc(w.slaNote(r.sla_days[x], late))}</div>`;
   }).join("")}</div>
 ${section(2, w.openTitle, `${w.nOpen(r.open.length)} · ${w.nLate(s.overdue)}`)}
 ${table(
@@ -641,7 +654,7 @@ ${table(
     ],
   })),
 ).replace(/<td>#/g, '<td class="id">#')}
-<p class="notes"><b>${esc(w.howToRead)}</b>${esc(w.notes)}</p>
+<p class="notes"><b>${esc(w.howToRead)}</b>${esc(notes(r))}</p>
 </body>
 </html>
 `;
@@ -695,7 +708,7 @@ export function toPdf(r: Report): Buffer {
   doc.bars(
     SEVERITIES.map((x) => {
       const n = lateBy(r, x);
-      return { label: w.sev[x], value: s.open[x], color: SEV_RGB[x], note: w.slaNote(SLA_DAYS[x], n), noteColor: n ? late : undefined };
+      return { label: w.sev[x], value: s.open[x], color: SEV_RGB[x], note: w.slaNote(r.sla_days[x], n), noteColor: n ? late : undefined };
     }),
   );
 
@@ -782,7 +795,7 @@ export function toPdf(r: Report): Buffer {
   doc.ensure(60);
   doc.label(w.howToRead, INK, 6.5);
   doc.space(2);
-  doc.text(w.notes, { size: 8, color: MUTED, lead: 12 });
+  doc.text(notes(r), { size: 8, color: MUTED, lead: 12 });
   return doc.bytes(new Date(r.generated_at));
 }
 
@@ -793,4 +806,148 @@ export function render(r: Report, format: ReportFormat): { body: string | Buffer
   if (format === "html") return { body: toHtml(r), type: "text/html; charset=utf-8", filename: `${name}.html` };
   if (format === "pdf") return { body: toPdf(r), type: "application/pdf", filename: `${name}.pdf` };
   return { body: JSON.stringify(r, null, 2), type: "application/json", filename: `${name}.json` };
+}
+
+// ---------- saved reports ----------
+
+/**
+ * Reports the board made and kept: by a recurring report (schedules.ts) or on request. The files live in the board's
+ * home, under reports/, named by the board (never by a request), and the oldest go once there are MAX_SAVED_REPORTS.
+ */
+export const REPORTS_DIR = process.env.BOARD_REPORTS_DIR ?? join(HOME, "reports");
+export const MAX_SAVED_REPORTS = 200;
+export const SAVED_FORMATS = ["pdf", "html", "md"] as const;
+export type SavedFormat = (typeof SAVED_FORMATS)[number];
+
+export interface SavedReport {
+  id: number;
+  title: string;
+  format: SavedFormat;
+  filename: string;
+  size: number;
+  since: number;
+  until: number;
+  /** the recurring report that made it, or null */
+  schedule_id: number | null;
+  summary: { open_total: number; overdue: number; fixed: number; verified: number; dismissed: number };
+  created_at: number;
+}
+
+board.db.exec(`
+  CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    format TEXT NOT NULL,
+    filename TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    since INTEGER NOT NULL,
+    until INTEGER NOT NULL,
+    schedule_id INTEGER,
+    summary TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+`);
+
+const reportRow = (r: Record<string, unknown>): SavedReport => ({ ...(r as unknown as SavedReport), summary: JSON.parse(String(r.summary)) });
+
+export const listReports = (): SavedReport[] =>
+  (board.db.prepare("SELECT * FROM reports ORDER BY id DESC").all() as Record<string, unknown>[]).map(reportRow);
+
+export function getReport(id: number): SavedReport {
+  const r = board.db.prepare("SELECT * FROM reports WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+  if (!r) throw new board.BoardError(`report ${id} not found`, 404);
+  return reportRow(r);
+}
+
+/** Where a saved report's file is: always inside REPORTS_DIR. */
+export function reportFile(r: SavedReport) {
+  if (!/^[\w.-]+$/.test(r.filename) || basename(r.filename) !== r.filename) throw new board.BoardError(`report ${r.id} has no file`, 404);
+  return join(REPORTS_DIR, r.filename);
+}
+
+export const CONTENT_TYPES: Record<SavedFormat, string> = {
+  pdf: "application/pdf",
+  html: "text/html; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
+};
+
+/** Makes a report, keeps its file, and says so (a `report.created` event, which a recurring one turns into a notification). */
+export function saveReport(
+  o: ReportOptions,
+  format: SavedFormat,
+  meta: { title?: string; schedule_id?: number | null } = {},
+  actor = "human",
+  now = Date.now(),
+): SavedReport {
+  if (!SAVED_FORMATS.includes(format)) throw new board.BoardError(`format is one of ${SAVED_FORMATS.join(", ")}`);
+  const r = buildReport(o, now);
+  const out = render(r, format);
+  const body = typeof out.body === "string" ? Buffer.from(out.body, "utf8") : out.body;
+  const title = (meta.title?.trim() || `${WORDS[r.lang].title} ${ymd(r.since)} – ${ymd(r.until)}`).slice(0, 200);
+  const s = r.summary;
+  const summary = { open_total: s.open_total, overdue: s.overdue, fixed: s.fixed, verified: s.verified, dismissed: s.dismissed };
+  const { id } = board.db
+    .prepare("INSERT INTO reports (title, format, since, until, schedule_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id")
+    .get(title, format, r.since, r.until, meta.schedule_id ?? null, JSON.stringify(summary), now) as { id: number };
+  const filename = `${id}-${out.filename}`;
+  try {
+    mkdirSync(REPORTS_DIR, { recursive: true, mode: 0o700 });
+    writeFileSync(join(REPORTS_DIR, filename), body, { mode: 0o600 });
+  } catch (e) {
+    board.db.prepare("DELETE FROM reports WHERE id = ?").run(id);
+    throw new board.BoardError(`could not write the report: ${(e as Error).message}`, 500);
+  }
+  board.db.prepare("UPDATE reports SET filename = ?, size = ? WHERE id = ?").run(filename, body.length, id);
+  // the oldest go
+  for (const old of board.db.prepare("SELECT id FROM reports ORDER BY id DESC LIMIT -1 OFFSET ?").all(MAX_SAVED_REPORTS) as { id: number }[])
+    deleteReport(old.id, "system");
+  const saved = getReport(id);
+  board.emit("report.created", actor, null, { id, title, format, since: r.since, until: r.until, schedule_id: saved.schedule_id, ...summary });
+  return saved;
+}
+
+export function deleteReport(id: number, actor = "human") {
+  const r = getReport(id);
+  try {
+    rmSync(reportFile(r), { force: true });
+  } catch {
+    // no file: the row goes all the same
+  }
+  board.db.prepare("DELETE FROM reports WHERE id = ?").run(id);
+  board.emit("report.deleted", actor, null, { id });
+}
+
+/** What a recurring report makes each time it runs. */
+export interface ReportSchedule {
+  format: SavedFormat;
+  /** the period: this many days up to the run */
+  period_days: number;
+  min_severity: Severity | null;
+  workdir: string | null;
+  /** only findings whose task has every one of these labels */
+  labels: string[];
+  lang: Lang;
+}
+
+export function checkReportSchedule(x: unknown, fallbackDays = 7): ReportSchedule {
+  const v = (x && typeof x === "object" && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
+  const format = (v.format ?? "pdf") as SavedFormat;
+  if (!SAVED_FORMATS.includes(format)) throw new board.BoardError(`report.format is one of ${SAVED_FORMATS.join(", ")}`);
+  const period = Number(v.period_days ?? fallbackDays);
+  if (!Number.isInteger(period) || period < 1 || period > 366)
+    throw new board.BoardError("report.period_days is a whole number of days from 1 to 366");
+  const sev = v.min_severity == null || v.min_severity === "" ? null : String(v.min_severity).toLowerCase();
+  if (sev && !SEVERITIES.includes(sev as Severity)) throw new board.BoardError(`report.min_severity is one of ${SEVERITIES.join(", ")}`);
+  const lang = v.lang ?? "en";
+  if (lang !== "en" && lang !== "es") throw new board.BoardError("report.lang is en or es");
+  const workdir = v.workdir == null ? "" : String(v.workdir).trim();
+  if (workdir.length > 500) throw new board.BoardError("report.workdir is at most 500 characters");
+  return {
+    format,
+    period_days: period,
+    min_severity: sev as Severity | null,
+    workdir: workdir || null,
+    labels: board.normalizeLabels(v.labels),
+    lang,
+  };
 }

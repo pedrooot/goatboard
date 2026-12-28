@@ -96,6 +96,31 @@ const es = {
     restored: "restauró el hallazgo",
   },
   security: "Seguridad",
+  pinLabel: "Fijar una etiqueta en la barra lateral",
+  noLabelsYet: "Aún no hay etiquetas",
+  unpinLabel: "Quitar de la barra lateral",
+  labelActions: (l: string) => `Acciones de la etiqueta ${l}`,
+  slaTitle: "SLA por severidad",
+  slaHint:
+    "Días que un hallazgo puede seguir abierto antes de estar fuera de plazo. Vacío: sin SLA. Lo usan las métricas, la vista Seguridad y el informe.",
+  slaInvalid: "Un número entero de días, de 1 a 3650, o vacío para no tener SLA.",
+  slaReset: "Volver a los valores por defecto",
+  slaDaysUnit: "días",
+  noSla: "sin SLA",
+  schKind: { task: "Tarea", report: "Informe de seguridad" } as Record<"task" | "report", string>,
+  schReportTitle: "Título (por defecto: Security report {date})",
+  schPeriod: "Periodo",
+  schReportWorkdir: "Solo esta carpeta (opcional)",
+  schReportLabels: "Solo tareas con",
+  schReportHint:
+    "Cada vez que toca, el tablero genera el informe de seguridad de los últimos días, lo guarda y te avisa (si los avisos de informes están activos). Sin agentes ni coste.",
+  schLastReport: "descargar el último",
+  savedReports: "Informes guardados",
+  savedSummary: (open: number, late: number) => `${open} abiertos, ${late} fuera de plazo`,
+  deleteReport: (t: string) => `Borrar ${t}`,
+  keepReport: "Guardarlo también en el tablero",
+  keepReportHint: "Queda en la lista de informes guardados para descargarlo más tarde.",
+  importLabelsHint: "Las tareas nuevas las llevan, y las que ya estaban en el tablero las ganan.",
   exportReport: "Exportar informe",
   reportHint:
     "Hallazgos abiertos por severidad y SLA, arreglados y verificados en el periodo, tiempo medio hasta arreglar y descartes con su motivo.",
@@ -104,7 +129,7 @@ const es = {
   reportMinSeverity: "Severidad mínima",
   reportFrom: "Desde",
   reportTo: "Hasta",
-  lastNDays: (n: number) => (n === 365 ? "1 año" : `${n} días`),
+  lastNDays: (n: number) => (n === 365 ? "1 año" : n === 1 ? "1 día" : `${n} días`),
   download: "Descargar",
   openFindings: "Abiertos",
   overdueN: (n: number) => `${n} fuera de plazo`,
@@ -225,6 +250,7 @@ const es = {
     merge_approval: "Un merge espera tu aprobación",
     blocked: "Una tarea se queda bloqueada",
     budget: "Se gasta el presupuesto diario",
+    report: "Hay un informe programado listo",
   } as Record<NotifyKind, string>,
   webhook: "Webhook",
   webhookHint:
@@ -239,20 +265,23 @@ const es = {
     merge_approval: "Merge pendiente de tu aprobación",
     blocked: "Tarea bloqueada",
     budget: "Presupuesto diario gastado",
+    report: "Informe de seguridad listo",
     test: "GoatBoard",
   } as Record<BoardNotification["kind"], string>,
   notifyBody: (n: BoardNotification) =>
     n.kind === "test"
       ? "Los avisos funcionan."
-      : n.kind === "budget" && n.engine
-        ? `${n.engine} llegó a su límite de tokens (${n.used} de ${n.limit}): sus agentes no empiezan nada más hoy.`
-        : n.kind === "budget"
-          ? `$${n.spent?.toFixed(2)} de $${n.budget?.toFixed(2)}: los agentes no empiezan nada más hoy.`
-          : n.kind === "needs_you"
-            ? `${n.actor} en #${n.task_id}: ${n.title ?? ""}`
-            : n.kind === "blocked"
-              ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "se agotaron los intentos" : n.actor}`
-              : `#${n.task_id} ${n.title ?? ""}`,
+      : n.kind === "report"
+        ? `${n.title ?? ""}: ${n.open_total ?? 0} abiertos, ${n.overdue ?? 0} fuera de plazo.`
+        : n.kind === "budget" && n.engine
+          ? `${n.engine} llegó a su límite de tokens (${n.used} de ${n.limit}): sus agentes no empiezan nada más hoy.`
+          : n.kind === "budget"
+            ? `$${n.spent?.toFixed(2)} de $${n.budget?.toFixed(2)}: los agentes no empiezan nada más hoy.`
+            : n.kind === "needs_you"
+              ? `${n.actor} en #${n.task_id}: ${n.title ?? ""}`
+              : n.kind === "blocked"
+                ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "se agotaron los intentos" : n.actor}`
+                : `#${n.task_id} ${n.title ?? ""}`,
   gateLabel: "Doble llave",
   gateFiles: (files: string, more: number) => `Toca ${files}${more ? ` y ${more} más` : ""}`,
   gateKeys: (review: string | null, security: string | null) =>
@@ -680,6 +709,30 @@ const en: Dict = {
     restored: "restored the finding",
   },
   security: "Security",
+  pinLabel: "Pin a label in the sidebar",
+  noLabelsYet: "No labels yet",
+  unpinLabel: "Remove from the sidebar",
+  labelActions: (l) => `Actions for the label ${l}`,
+  slaTitle: "SLA by severity",
+  slaHint: "Days a finding may stay open before it is overdue. Empty: no SLA. Metrics, the Security view and the report use them.",
+  slaInvalid: "A whole number of days, from 1 to 3650, or empty for no SLA.",
+  slaReset: "Back to the defaults",
+  slaDaysUnit: "days",
+  noSla: "no SLA",
+  schKind: { task: "Task", report: "Security report" },
+  schReportTitle: "Title (default: Security report {date})",
+  schPeriod: "Period",
+  schReportWorkdir: "Only this folder (optional)",
+  schReportLabels: "Only tasks with",
+  schReportHint:
+    "Each time it runs, the board makes the security report for the last days, keeps it and notifies you (if report notifications are on). No agents, no cost.",
+  schLastReport: "download the last one",
+  savedReports: "Saved reports",
+  savedSummary: (open, late) => `${open} open, ${late} overdue`,
+  deleteReport: (t) => `Delete ${t}`,
+  keepReport: "Also keep it on the board",
+  keepReportHint: "It stays in the list of saved reports, to download later.",
+  importLabelsHint: "New tasks get them, and tasks already on the board gain them.",
   exportReport: "Export report",
   reportHint: "Open findings by severity and SLA, what was fixed and verified in the period, the mean time to fix, and dismissals with their reason.",
   reportFormat: "Format",
@@ -687,7 +740,7 @@ const en: Dict = {
   reportMinSeverity: "Minimum severity",
   reportFrom: "From",
   reportTo: "To",
-  lastNDays: (n) => (n === 365 ? "1 year" : `${n} days`),
+  lastNDays: (n) => (n === 365 ? "1 year" : n === 1 ? "1 day" : `${n} days`),
   download: "Download",
   openFindings: "Open",
   overdueN: (n) => `${n} overdue`,
@@ -802,6 +855,7 @@ const en: Dict = {
     merge_approval: "A merge waits for your approval",
     blocked: "A task is given up on",
     budget: "The daily budget is spent",
+    report: "A recurring report is ready",
   },
   webhook: "Webhook",
   webhookHint:
@@ -816,6 +870,7 @@ const en: Dict = {
     merge_approval: "Merge waiting for your approval",
     blocked: "Task blocked",
     budget: "Daily budget spent",
+    report: "Security report ready",
     test: "GoatBoard",
   },
   notifyBody: (n: BoardNotification) =>
@@ -823,13 +878,15 @@ const en: Dict = {
       ? "Notifications work."
       : n.kind === "budget" && n.engine
         ? `${n.engine} reached its token limit (${n.used} of ${n.limit}): its agents start nothing else today.`
-        : n.kind === "budget"
-          ? `$${n.spent?.toFixed(2)} of $${n.budget?.toFixed(2)}: agents start nothing else today.`
-          : n.kind === "needs_you"
-            ? `${n.actor} on #${n.task_id}: ${n.title ?? ""}`
-            : n.kind === "blocked"
-              ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "out of attempts" : n.actor}`
-              : `#${n.task_id} ${n.title ?? ""}`,
+        : n.kind === "report"
+          ? `${n.title ?? ""}: ${n.open_total ?? 0} open, ${n.overdue ?? 0} overdue.`
+          : n.kind === "budget"
+            ? `$${n.spent?.toFixed(2)} of $${n.budget?.toFixed(2)}: agents start nothing else today.`
+            : n.kind === "needs_you"
+              ? `${n.actor} on #${n.task_id}: ${n.title ?? ""}`
+              : n.kind === "blocked"
+                ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "out of attempts" : n.actor}`
+                : `#${n.task_id} ${n.title ?? ""}`,
   gateLabel: "Two keys",
   gateFiles: (files, more) => `Changes ${files}${more ? ` and ${more} more` : ""}`,
   gateKeys: (review, security) =>

@@ -47,6 +47,7 @@ interface ImportArgs {
   min_severity?: (typeof SEVERITIES)[number];
   limit?: number;
   workdir?: string;
+  labels?: string[];
 }
 
 /**
@@ -57,7 +58,7 @@ interface ImportArgs {
 export function importAsCaller(a: ImportArgs, agent: string, trusted: boolean) {
   if (trusted) {
     const workdir = a.workdir ?? (a.task_id != null ? board.getTask(a.task_id).workdir : null);
-    return importFindings({ report: a.report, format: a.format, min_severity: a.min_severity, limit: a.limit, workdir }, agent);
+    return importFindings({ report: a.report, format: a.format, min_severity: a.min_severity, limit: a.limit, workdir, labels: a.labels }, agent);
   }
   if (!canImportFindings(agent))
     throw new board.BoardError(`${agent} may not import findings: the person can set can_import_findings: true in its agent file`, 403);
@@ -68,7 +69,17 @@ export function importAsCaller(a: ImportArgs, agent: string, trusted: boolean) {
   if (!task.workdir) throw new board.BoardError(`task ${task.id} has no working directory to import findings for`);
   const limit = Math.min(a.limit ?? AGENT_IMPORT_LIMIT, AGENT_IMPORT_LIMIT);
   const res = importFindings(
-    { report: a.report, format: a.format, min_severity: a.min_severity, limit, workdir: task.workdir, status: "backlog", verify: false },
+    {
+      report: a.report,
+      format: a.format,
+      min_severity: a.min_severity,
+      limit,
+      workdir: task.workdir,
+      status: "backlog",
+      verify: false,
+      // the findings belong with the task they came from: its labels, and any the agent adds
+      labels: [...task.labels, ...(a.labels ?? [])],
+    },
     agent,
   );
   const ids = (xs: number[]) => xs.map((x) => `#${x}`).join(", ");
@@ -305,6 +316,7 @@ Never leave a task you claimed in in_progress when you stop.`,
         min_severity: z.enum(SEVERITIES).optional().describe("leave out findings below this (default low)"),
         limit: z.number().int().min(0).optional().describe(`the most new tasks, the most severe first (at most ${AGENT_IMPORT_LIMIT} for agents)`),
         workdir: z.string().optional().describe("the person only: the scanned folder, when it is not a task's"),
+        labels: z.array(z.string()).optional().describe("labels for the finding tasks, besides those of the task you claimed, which they always get"),
       },
     },
     wrap((a: ImportArgs) => importAsCaller(a, agent, trusted)),

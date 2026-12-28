@@ -86,6 +86,8 @@ not fit, is a `400`.
 | Method | Path | |
 |---|---|---|
 | `GET` | `/api/labels` | Every label in use, `[{ "label": "frontend", "count": 4 }, …]`, the most used first. |
+| `GET` | `/api/label-views` | The labels pinned in the sidebar, in their order: `["customer-x", "frontend"]`. |
+| `PUT` | `/api/label-views` | Replace them: `{ "labels": [...] }`, up to 20, written the way labels are (a label no task carries yet is fine). Answers the new list. |
 
 Tasks also carry the security gate's `sensitive` (a JSON list of the sensitive files their branch changes, or `null`),
 `approved_by` and `sec_approved_by` (who gave each key). Tasks from `GET /api/tasks` also carry `finding_severity`, `finding_kind` and `finding_dismissed` (`1` or `0`), all
@@ -112,6 +114,13 @@ See [Security findings](/guides/security-findings).
 | `POST` | `/api/github-alerts/sync` | Read and import the alerts of every repository in the settings, or of `repo`. Answers a list of `{ repo, at, sources, result }`, where `sources` says for each kind `{ ok, alerts }` or `{ ok: false, error }`; `error` instead of `result` when GitHub gave none. `404` if `repo` is not in the settings. |
 | `GET` | `/api/findings/metrics` | `open` (by severity), `open_total`, `fixed`, `verified`, `dismissed`, `mean_days_to_fix` (and `mean_days_to_fix_by_severity`), `sla_days`, `overdue` and `oldest_open` (each with `task_id`, `severity`, `title` and `days_open`), and `last_30_days` (`found`, `fixed`). See [Security metrics](/guides/audit-and-metrics#security-metrics). |
 | `GET` | `/api/findings/report` | The [security report](/guides/security-report) as a download (`Content-Disposition: attachment`). Query: `format` (`json` by default, `md`, `html` or `pdf`), `since` and `until` (`YYYY-MM-DD` or milliseconds; the last 30 days by default; `until` counts its whole day), `workdir` (that folder and those under it), `min_severity`, `label` (comma-separated: findings whose task has every one) and `lang` (`en` or `es`). As JSON: `generated_at`, `since`, `until`, `lang`, `scope`, `summary` (`open` by severity, `open_total`, `overdue`, `found`, `fixed`, `verified`, `dismissed`, `mean_days_to_fix`, `oldest_open_days`), and the rows `open` (with `days_open`, `sla_days`, `overdue_days`), `fixed` (with `closed_at`, `days_to_fix`, `verified`) and `dismissed` (with `reason`, `by`). |
+| `GET` | `/api/findings/sla` | The [SLAs](/guides/audit-and-metrics#your-own-slas) in use, `sla_days`, and the `defaults`: days by severity, `null` for none. |
+| `PATCH` | `/api/findings/sla` | Change some: `{ "critical": 3, "info": null }`, whole days from 1 to 3650, or `null` for no SLA. A severity left out keeps its value. Answers what `GET` does. |
+| `DELETE` | `/api/findings/sla` | Back to the defaults. Answers what `GET` does. |
+| `GET` | `/api/reports` | The [saved reports](/guides/security-report#saved-reports), newest first: `id`, `title`, `format`, `filename`, `size`, `since`, `until`, `schedule_id` (the recurring report that made it, or `null`), `summary` (`open_total`, `overdue`, `fixed`, `verified`, `dismissed`) and `created_at`. |
+| `POST` | `/api/reports` | Make a report and save it. Body: `format` (`pdf`, `html` or `md`; `pdf` by default), `since`, `until`, `workdir`, `min_severity`, `labels` (a list or comma-separated), `lang` and `title`, as in `GET /api/findings/report`. Returns 201 and the saved report. |
+| `GET` | `/api/reports/:id` | Download it, as an attachment. `404` if it, or its file, is gone. |
+| `DELETE` | `/api/reports/:id` | Delete it and its file. Returns 204. |
 | `GET` | `/api/audit` | The [audit log](/guides/audit-and-metrics#audit-log) as JSON lines (`application/x-ndjson`), oldest first. Query: `since`, `until` (a date or milliseconds) and `tools=false` to leave out agents' tool calls. |
 | `GET` | `/api/findings` | Every finding with its task's `title`, `status` and `workdir`, and its `state`: `open`, `fixed` (the task is done), `verified` (done, and a later scan no longer reports it) or `dismissed`. Most severe first. Query: `state` and `severity` (comma-separated). |
 | `POST` | `/api/tasks/:id/dismiss` | Dismiss the task's finding. Body: `{ "reason": "…" }`, required. The task moves to `done`. `404` if the task tracks no finding. |
@@ -126,6 +135,7 @@ See [Security findings](/guides/security-findings).
 <ResponseField name="status" type="string">`backlog` (default) or `todo`, for new and reopened tasks.</ResponseField>
 <ResponseField name="min_severity" type="string">`critical`, `high`, `medium`, `low` (default) or `info`. Findings below it are skipped.</ResponseField>
 <ResponseField name="limit" type="integer">At most this many new tasks, the most severe first. Defaults to 100.</ResponseField>
+<ResponseField name="labels" type="string[] | string">[Labels](/guides/security-findings#labels) for every new task, as a list or comma-separated. Tasks already on the board gain the ones they lack, up to 10 labels.</ResponseField>
 
 The answer has `format`, `total` (findings in the report), `created` and `reopened` (task ids), and the counts
 `updated` (already on the board), `dismissed` (dismissed earlier, left alone), `below_threshold`, `over_limit` and
@@ -155,9 +165,13 @@ characters, not only digits), `title` (the starting title, may be empty), `descr
 
 ## Recurring tasks
 
-[Recurring tasks](/guides/recurring-tasks). A schedule has `id`, `title`, `description`, `type`, `priority`,
+[Recurring tasks](/guides/recurring-tasks). A schedule has `id`, `kind` (`task`, or `report` for a
+[recurring security report](/guides/recurring-tasks#recurring-security-reports)), `title`, `description`, `type`, `priority`,
 `assignee`, `workdir`, `labels` (given to each task it creates), `status` (`todo` or `backlog`: where its tasks go), `cadence`, `enabled`, `skip_if_open`,
 `next_at` and `last_at` (milliseconds), `last_task_id`, `last_error` (why the last run made no task) and `runs`.
+A report schedule also has `report`: `format` (`pdf`, `html` or `md`), `period_days` (1–366: how many days back each
+report covers), `min_severity`, `workdir`, `labels` (findings whose task has every one) and `lang` (`en` or `es`), and
+`last_report_id`; its `report` is `null` on a task schedule. Its runs answer `{ schedule, report_id }`.
 
 `cadence` is one of `{ "every": "hours", "hours": 1–168 }`, `{ "every": "day", "at": "HH:MM" }` or
 `{ "every": "week", "day": 0–6, "at": "HH:MM" }` (0 is Sunday), in the board machine's local time.
@@ -165,7 +179,7 @@ characters, not only digits), `title` (the starting title, may be empty), `descr
 | Method | Path | |
 |---|---|---|
 | `GET` | `/api/schedules` | Every schedule. |
-| `POST` | `/api/schedules` | Create one: `title` and `cadence` are required; `description`, `type`, `priority` (0–3), `assignee`, `workdir`, `labels`, `status` (default `todo`), `enabled` and `skip_if_open` (default `true`) are optional. `{date}` in the title becomes the run's date. At most 100. Returns 201. |
+| `POST` | `/api/schedules` | Create one: `title` and `cadence` are required (for `"kind": "report"`, only `cadence`: the title defaults to *Security report {date}*, and `report` to a PDF of the time between runs); `description`, `type`, `priority` (0–3), `assignee`, `workdir`, `labels`, `status` (default `todo`), `enabled` and `skip_if_open` (default `true`) are optional. `{date}` in the title becomes the run's date. At most 100. Returns 201. |
 | `GET` | `/api/schedules/:id` | One schedule. |
 | `PATCH` | `/api/schedules/:id` | Change any of the fields above. A new `cadence`, or `enabled` back to `true`, counts the next run from now. |
 | `DELETE` | `/api/schedules/:id` | Delete it; the tasks it made stay. Returns 204. |

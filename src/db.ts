@@ -309,7 +309,7 @@ const LABEL = /^[\p{L}\p{N}][\p{L}\p{N}._:/-]{0,31}$/u;
  * Checks and normalizes labels: trimmed, lowercase, spaces as dashes, no duplicates, sorted. A label starts with a
  * letter or digit and holds letters, digits and . _ : / - only, up to 32 characters; a task has at most 10.
  */
-export function normalizeLabels(labels: unknown): string[] {
+export function normalizeLabels(labels: unknown, max = MAX_LABELS, what = "on a task"): string[] {
   if (labels == null) return [];
   const list = typeof labels === "string" ? labels.split(",") : labels;
   if (!Array.isArray(list)) throw new BoardError("labels must be a list of strings");
@@ -321,7 +321,7 @@ export function normalizeLabels(labels: unknown): string[] {
     if (!LABEL.test(v)) throw new BoardError(`invalid label "${l.slice(0, 40)}": letters, digits and . _ : / - only, up to 32 characters`);
     out.add(v);
   }
-  if (out.size > MAX_LABELS) throw new BoardError(`at most ${MAX_LABELS} labels on a task`);
+  if (out.size > max) throw new BoardError(`at most ${max} labels ${what}`);
   return [...out].sort();
 }
 
@@ -339,6 +339,29 @@ export const allLabels = () =>
     label: string;
     count: number;
   }[];
+
+/** The most labels pinned in the sidebar. */
+export const MAX_LABEL_VIEWS = 20;
+
+/** Labels the person pinned as views in the board's sidebar, in their order. */
+export const getLabelViews = (): string[] => getSetting<string[]>("label_views", []);
+
+export function setLabelViews(labels: unknown): string[] {
+  if (!Array.isArray(labels)) throw new BoardError("labels must be a list of strings");
+  // the person's order, not sorted
+  const order = normalizeLabels(labels, MAX_LABEL_VIEWS, "pinned");
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const l of labels) {
+    const v = normalizeLabels([l])[0];
+    if (v && order.includes(v) && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  setSetting("label_views", out);
+  return out;
+}
 
 export interface NewTask {
   title: string;

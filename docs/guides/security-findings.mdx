@@ -80,6 +80,18 @@ Each finding becomes one task:
 The same finding repeated in a report (one secret in several commits, one rule in several places) is one task, listing
 every place.
 
+## Labels
+
+Give the import one or more [labels](/concepts/tasks#labels), such as the client or the project the scan belongs
+to: **Labels** in the dialog, `-l customer-x` (repeatable) in the CLI, `labels` in the API and in the MCP tool. Every
+new task gets them; a finding already on the board gains the ones it lacks, unless that would take it past 10
+labels. Then filter by them, [pin them](/guides/the-board#sidebar) in the sidebar, or make a [report for that
+client](/guides/security-report).
+
+```bash
+goatboard import semgrep.sarif -l customer-x -l sast
+```
+
 ## Importing again
 
 A finding is recognized across scans by a fingerprint of the tool, the rule, the folder and what the tool says

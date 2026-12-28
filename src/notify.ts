@@ -10,7 +10,7 @@
 import * as board from "./db.ts";
 import { clean } from "./findings.ts";
 
-export const NOTIFY_KINDS = ["needs_you", "merge_approval", "blocked", "budget"] as const;
+export const NOTIFY_KINDS = ["needs_you", "merge_approval", "blocked", "budget", "report"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 export type WebhookFormat = "slack" | "discord" | "json";
 
@@ -29,6 +29,10 @@ export interface Notification {
   /** for budget notifications: the money spent and the daily budget */
   spent?: number;
   budget?: number;
+  /** for a recurring report: the saved report, and its open and overdue findings */
+  report_id?: number;
+  open_total?: number;
+  overdue?: number;
   /** for budget notifications about an engine's daily token limit */
   engine?: string;
   used?: number;
@@ -41,7 +45,7 @@ interface Stored {
 }
 
 const KEY = "notifications";
-const DEFAULTS: Stored = { webhook_url: null, kinds: { needs_you: true, merge_approval: true, blocked: true, budget: true } };
+const DEFAULTS: Stored = { webhook_url: null, kinds: { needs_you: true, merge_approval: true, blocked: true, budget: true, report: true } };
 /** Most webhook posts a minute: a loop of agents mentioning @human must not flood a channel. */
 export const WEBHOOK_PER_MINUTE = 20;
 /** The same kind of notification for the same task is sent once in this window. */
@@ -183,6 +187,22 @@ export function classify(ev: board.BoardEvent): Notification | null {
       text: `${engine} reached its daily token limit (${used} of ${limit}): its agents start no new runs today.`,
     };
   }
+  // a recurring report was saved (one the person exported is already in their hands)
+  if (ev.type === "report.created" && ev.actor === "schedule") {
+    const id = Number(p.id);
+    const open_total = Number(p.open_total) || 0;
+    const overdue = Number(p.overdue) || 0;
+    return {
+      ...base,
+      kind: "report",
+      title: clean(String(p.title ?? ""), 200),
+      report_id: id,
+      open_total,
+      overdue,
+      url: `${boardUrl}/api/reports/${id}`,
+      text: `The security report is ready: ${open_total} open findings, ${overdue} past their SLA.`,
+    };
+  }
   return null;
 }
 
@@ -242,7 +262,7 @@ function onEvent(ev: board.BoardEvent) {
   if (ev.type === "notification") return;
   const n = classify(ev);
   if (!n || n.kind === "test" || !stored().kinds[n.kind]) return;
-  const key = `${n.kind}:${n.task_id ?? n.engine ?? ""}`;
+  const key = `${n.kind}:${n.task_id ?? n.engine ?? n.report_id ?? ""}`;
   const prev = recent.get(key);
   if (prev && n.created_at - prev < REPEAT_MS) return;
   // asking for a merge also mentions @human in the thread: one notification for it, not two

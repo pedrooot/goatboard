@@ -256,7 +256,7 @@ export interface TaskDiff {
   worktree: string | null;
 }
 
-export const NOTIFY_KINDS = ["needs_you", "merge_approval", "blocked", "budget"] as const;
+export const NOTIFY_KINDS = ["needs_you", "merge_approval", "blocked", "budget", "report"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
 /** A notification from the board (src/notify.ts), sent live as the `notification` event. */
@@ -270,6 +270,10 @@ export interface BoardNotification {
   created_at: number;
   spent?: number;
   budget?: number;
+  /** for a recurring report */
+  report_id?: number;
+  open_total?: number;
+  overdue?: number;
   engine?: string;
   used?: number;
   limit?: number;
@@ -368,8 +372,39 @@ export interface Template {
 export type TemplateInput = Partial<Omit<Template, "id">>;
 
 export type Cadence = { every: "hours"; hours: number } | { every: "day"; at: string } | { every: "week"; day: number; at: string };
+export type ReportFormat = "pdf" | "html" | "md";
+/** What a recurring report makes (src/report.ts). */
+export interface ReportSchedule {
+  format: ReportFormat;
+  period_days: number;
+  min_severity: Severity | null;
+  workdir: string | null;
+  labels: string[];
+  lang: "en" | "es";
+}
+/** A report the board saved (GET /api/reports). */
+export interface SavedReport {
+  id: number;
+  title: string;
+  format: ReportFormat;
+  filename: string;
+  size: number;
+  since: number;
+  until: number;
+  schedule_id: number | null;
+  summary: { open_total: number; overdue: number; fixed: number; verified: number; dismissed: number };
+  created_at: number;
+}
+export interface SlaState {
+  sla_days: Record<Severity, number | null>;
+  defaults: Record<Severity, number | null>;
+}
+
 export interface Schedule {
   id: number;
+  kind: "task" | "report";
+  report: ReportSchedule | null;
+  last_report_id: number | null;
   title: string;
   description: string;
   type: string;
@@ -387,7 +422,11 @@ export interface Schedule {
   last_error: string | null;
   runs: number;
 }
-export type ScheduleInput = Partial<Omit<Schedule, "id" | "next_at" | "last_at" | "last_task_id" | "last_error" | "runs">>;
+export type ScheduleInput = Partial<
+  Omit<Schedule, "id" | "next_at" | "last_at" | "last_task_id" | "last_report_id" | "last_error" | "runs" | "report">
+> & {
+  report?: Partial<ReportSchedule>;
+};
 
 export const api = {
   tasks: () => req<Task[]>("GET", "/api/tasks"),
@@ -421,6 +460,15 @@ export const api = {
   updateTemplate: (id: number, p: TemplateInput) => req<Template>("PATCH", `/api/templates/${id}`, p),
   deleteTemplate: (id: number) => req<null>("DELETE", `/api/templates/${id}`),
   schedules: () => req<Schedule[]>("GET", "/api/schedules"),
+  labelViews: () => req<string[]>("GET", "/api/label-views"),
+  setLabelViews: (labels: string[]) => req<string[]>("PUT", "/api/label-views", { labels }),
+  sla: () => req<SlaState>("GET", "/api/findings/sla"),
+  setSla: (p: Partial<Record<Severity, number | null>>) => req<SlaState>("PATCH", "/api/findings/sla", p),
+  resetSla: () => req<SlaState>("DELETE", "/api/findings/sla"),
+  reports: () => req<SavedReport[]>("GET", "/api/reports"),
+  saveReport: (q: { format: ReportFormat; since: string; until: string; min_severity: Severity; lang: string }) =>
+    req<SavedReport>("POST", "/api/reports", q),
+  deleteReport: (id: number) => req<void>("DELETE", `/api/reports/${id}`),
   createSchedule: (p: ScheduleInput) => req<Schedule>("POST", "/api/schedules", p),
   updateSchedule: (id: number, p: ScheduleInput) => req<Schedule>("PATCH", `/api/schedules/${id}`, p),
   deleteSchedule: (id: number) => req<null>("DELETE", `/api/schedules/${id}`),
@@ -442,7 +490,7 @@ export const api = {
   /** merge a task in review, or approve the merge an agent asked for */
   merge: (id: number) => req<Task>("POST", `/api/tasks/${id}/merge`, {}),
   cancelMerge: (id: number) => req<void>("DELETE", `/api/tasks/${id}/merge`, {}),
-  importFindings: (b: { report: string; workdir: string | null; status: "backlog" | "todo"; min_severity: Severity }) =>
+  importFindings: (b: { report: string; workdir: string | null; status: "backlog" | "todo"; min_severity: Severity; labels?: string[] }) =>
     req<ImportResult>("POST", "/api/findings/import", b),
   dismiss: (id: number, reason: string) => req<Finding>("POST", `/api/tasks/${id}/dismiss`, { reason }),
   metrics: () => req<FindingMetrics>("GET", "/api/findings/metrics"),

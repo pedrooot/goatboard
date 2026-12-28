@@ -46,11 +46,12 @@ reason.
   `dismissed`, with `dismissed_reason`). Both filters take comma-separated values. See [Security findings](/guides/security-findings).
 </ResponseField>
 
-<ResponseField name="import_findings" type="report, task_id?, format?, min_severity?, limit?, workdir?">
+<ResponseField name="import_findings" type="report, task_id?, format?, min_severity?, limit?, workdir?, labels?">
   Import a scanner's report, as `board import` does. Agents need `can_import_findings: true` and pass `task_id`, a task
   they have claimed: the findings are for its working directory, new and reopened ones go to *Backlog*, at most 50 new
   tasks are created, and the scan never verifies a fix. A note in the task's thread lists what was imported. The person
-  may pass `workdir` instead. Answers what `POST /api/findings/import` answers. See
+  may pass `workdir` instead. `labels` go on the tasks it makes, along with those of the agent's task. Answers what
+  `POST /api/findings/import` answers. See
   [Imports by agents](/guides/security-findings#imports-by-agents).
 </ResponseField>
 

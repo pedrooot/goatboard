@@ -39,10 +39,10 @@ src/
 ├── runner/        # What the runs share: settings, worktrees, prompts, environment, log parsing
 │   └── engines/   # One module per engine (claude, codex, gemini, opencode, copilot, cursor): its command, home, permissions, output
 ├── agents.ts      # Parses agents/*.md (frontmatter + role prompt)
-├── findings.ts    # Scanner reports (SARIF, OCSF, trufflehog, Nuclei, Devin) into tasks; verification; metrics
+├── findings.ts    # Scanner reports (SARIF, OCSF, trufflehog, Nuclei, Devin) into tasks; verification; metrics; SLAs
 ├── gate.ts        # Security gate: sensitive files, two keys from two reviewers
 ├── audit.ts       # Audit log export (JSONL), redacted
-├── report.ts      # The security report for a period: data, Markdown, HTML and PDF
+├── report.ts      # The security report for a period: data, Markdown, HTML and PDF; saved reports in reports/
 ├── pdf.ts         # A dependency-free PDF writer (Helvetica, Courier, WinAnsi, bars, tables, page breaks) for report.ts
 ├── notify.ts      # Notifications: what needs the person, live `notification` events, the webhook
 ├── gitlab.ts      # GitLab merge requests through glab api, for github.ts; GitLab CI files
@@ -50,7 +50,7 @@ src/
 ├── devin.ts       # Devin Security: findings sync, remediate, hand-off sessions (the person only)
 ├── diff.ts        # A task's changes for the panel: the branch's diff, with the board's own safe git
 ├── templates.ts   # Task templates: the examples a board starts with, a task from a template
-├── schedules.ts   # Recurring tasks: cadences in local time, a task from the schedule on time
+├── schedules.ts   # Recurring tasks and reports: cadences in local time, a task (or a saved report) on time
 ├── cli.ts         # `board` CLI over the REST API
 ├── main.ts        # `goatboard` command of the npm package: the server, or a CLI command
 ├── paths.ts       # The board's home: checkout, ~/.goatboard (installed) or BOARD_HOME
@@ -61,7 +61,7 @@ web/src/           # UI: App.tsx, api.ts, index.css
 scripts/           # check-commits.sh (Conventional Commits)
 ```
 
-Runtime state, all ignored by git: `board.db`, `logs/`, `.worktrees/`,
+Runtime state, all ignored by git: `board.db`, `logs/`, `reports/`, `.worktrees/`,
 `workspaces/`, `web/dist/`, `dist/`. It lives in the board's home (`src/paths.ts`):
 the checkout when running from source, `~/.goatboard` when installed from npm,
 or `BOARD_HOME`. Never build a path from `import.meta.dirname` for state; use

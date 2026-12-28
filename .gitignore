@@ -6,6 +6,7 @@ board.db*
 .mirrors/
 workspaces/
 logs/
+reports/
 board.token
 
 # Python wheels downloaded for local tools (zizmor…)

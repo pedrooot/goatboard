@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -130,6 +130,9 @@ app.get("/api/tasks", (c) =>
   ),
 );
 app.get("/api/labels", (c) => c.json(board.allLabels()));
+// labels pinned as views in the sidebar
+app.get("/api/label-views", (c) => c.json(board.getLabelViews()));
+app.put("/api/label-views", async (c) => c.json(board.setLabelViews(((await c.req.json()) as { labels?: unknown }).labels)));
 app.post("/api/tasks", async (c) => c.json(board.createTask(await c.req.json(), actor(c)), 201));
 app.get("/api/tasks/:id", (c) => c.json(board.getTask(id(c.req.param("id")))));
 // what the task's branch changes; 204 while it has no branch to show
@@ -251,6 +254,45 @@ app.get("/api/findings/report", (c) => {
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   });
+});
+// how long a finding may stay open, by severity (findings.ts): the person's call, never an agent's
+app.get("/api/findings/sla", (c) => c.json({ sla_days: findings.getSlaDays(), defaults: findings.DEFAULT_SLA_DAYS }));
+app.patch("/api/findings/sla", async (c) => c.json({ sla_days: findings.setSlaDays(await c.req.json()), defaults: findings.DEFAULT_SLA_DAYS }));
+app.delete("/api/findings/sla", (c) => c.json({ sla_days: findings.resetSlaDays(), defaults: findings.DEFAULT_SLA_DAYS }));
+// saved reports (report.ts): made by a recurring report, or here on request
+app.get("/api/reports", (c) => c.json(report.listReports()));
+app.post("/api/reports", async (c) => {
+  const b = (await c.req.json()) as Record<string, unknown>;
+  const str = (v: unknown) => (v == null || v === "" ? undefined : String(v));
+  const labels = Array.isArray(b.labels) ? b.labels.join(",") : str(b.labels ?? b.label);
+  const o = report.parseOptions({
+    since: str(b.since),
+    until: str(b.until),
+    workdir: str(b.workdir),
+    min_severity: str(b.min_severity),
+    label: labels,
+    lang: str(b.lang),
+  });
+  return c.json(report.saveReport(o, (str(b.format) ?? "pdf") as report.SavedFormat, { title: str(b.title) }, actor(c)), 201);
+});
+app.get("/api/reports/:id", (c) => {
+  const r = report.getReport(id(c.req.param("id")));
+  let body: Buffer;
+  try {
+    body = readFileSync(report.reportFile(r));
+  } catch {
+    throw new board.BoardError(`report ${r.id}'s file is gone`, 404);
+  }
+  return c.body(new Uint8Array(body), 200, {
+    "content-type": report.CONTENT_TYPES[r.format],
+    "content-disposition": `attachment; filename="${r.filename}"`,
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+  });
+});
+app.delete("/api/reports/:id", (c) => {
+  report.deleteReport(id(c.req.param("id")), actor(c));
+  return c.body(null, 204);
 });
 // the audit log as JSON lines (audit.ts): a download for a SIEM or for compliance
 app.get("/api/audit", (c) => {

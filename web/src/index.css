@@ -3243,3 +3243,72 @@ code {
   align-items: center;
   gap: 5px;
 }
+
+/* SLA settings, recurring reports, saved reports, label views */
+.sla-grid .pill.sev {
+  min-width: 64px;
+  text-align: center;
+}
+.sla-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sla-input input {
+  width: 64px;
+  text-align: right;
+}
+.sch-kind {
+  align-self: flex-start;
+}
+.sch-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--accent-soft, rgba(94, 92, 230, 0.12));
+  color: var(--accent, #5e5ce6);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.saved-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.saved-reports > .label {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.saved-report {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  min-height: 26px;
+}
+.saved-report a {
+  color: var(--text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-report a:hover {
+  text-decoration: underline;
+}
+.saved-report .muted {
+  flex: 1;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.title-tag {
+  display: inline-flex;
+  color: var(--muted);
+  margin-right: 2px;
+}

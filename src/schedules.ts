@@ -1,4 +1,5 @@
 import * as board from "./db.ts";
+import { checkReportSchedule, type ReportSchedule, saveReport } from "./report.ts";
 
 /**
  * Recurring tasks: a task the board creates on its own, every few hours, every day or every week ("check the
@@ -9,12 +10,22 @@ import * as board from "./db.ts";
  * recurring work could make unbounded work. Times are the board machine's local time. A run the board missed while it
  * was off happens once when it is back, not once per missed occurrence. By default a schedule skips a run while the task
  * it created last is not done, so a slow week does not pile up copies.
+ *
+ * A schedule of kind "report" makes a security report (report.ts) instead of a task: it is saved on the board and the
+ * person is notified.
  */
 
 export type Cadence = { every: "hours"; hours: number } | { every: "day"; at: string } | { every: "week"; day: number; at: string };
 
+export const SCHEDULE_KINDS = ["task", "report"] as const;
+export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
+
 export interface Schedule {
   id: number;
+  /** a task (the default) or a saved security report */
+  kind: ScheduleKind;
+  /** for a report: what it covers and its format */
+  report: ReportSchedule | null;
   title: string;
   description: string;
   type: board.TaskType;
@@ -32,6 +43,8 @@ export interface Schedule {
   next_at: number;
   last_at: number | null;
   last_task_id: number | null;
+  /** the report it made last, for a report */
+  last_report_id: number | null;
   /** why the last run did not create a task, if it did not */
   last_error: string | null;
   runs: number;
@@ -59,9 +72,16 @@ board.db.exec(`
     created_at INTEGER NOT NULL
   );
 `);
-// boards that made the table before labels
-if (!(board.db.prepare("PRAGMA table_info(schedules)").all() as { name: string }[]).some((c) => c.name === "labels"))
-  board.db.exec("ALTER TABLE schedules ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'");
+// boards that made the table before labels and reports
+for (const [col, def] of [
+  ["labels", "TEXT NOT NULL DEFAULT '[]'"],
+  ["kind", "TEXT NOT NULL DEFAULT 'task'"],
+  ["report", "TEXT"],
+  ["last_report_id", "INTEGER"],
+]) {
+  if (!(board.db.prepare("PRAGMA table_info(schedules)").all() as { name: string }[]).some((c) => c.name === col))
+    board.db.exec(`ALTER TABLE schedules ADD COLUMN ${col} ${def}`);
+}
 
 /** More than this many schedules is a mistake, not a plan. */
 export const MAX_SCHEDULES = 100;
@@ -109,6 +129,8 @@ const row = (r: Record<string, unknown>): Schedule => ({
   ...(r as unknown as Schedule),
   cadence: JSON.parse(String(r.cadence)) as Cadence,
   labels: JSON.parse(String(r.labels || "[]")) as string[],
+  kind: (r.kind as ScheduleKind) ?? "task",
+  report: r.report ? (JSON.parse(String(r.report)) as ReportSchedule) : null,
   enabled: !!r.enabled,
   skip_if_open: !!r.skip_if_open,
 });
@@ -121,7 +143,12 @@ export function getSchedule(id: number): Schedule {
   return row(r);
 }
 
-export type ScheduleInput = Partial<Omit<Schedule, "id" | "next_at" | "last_at" | "last_task_id" | "last_error" | "runs" | "created_at">>;
+export type ScheduleInput = Partial<
+  Omit<Schedule, "id" | "next_at" | "last_at" | "last_task_id" | "last_report_id" | "last_error" | "runs" | "created_at" | "report">
+> & { report?: Partial<ReportSchedule> | null };
+
+/** A report's period, by default the time between two runs. */
+const daysBetween = (c: Cadence) => (c.every === "week" ? 7 : c.every === "day" ? 1 : Math.max(1, Math.ceil(c.hours / 24)));
 
 /** The template fields, checked; only those given. */
 function check(p: ScheduleInput) {
@@ -158,6 +185,11 @@ function check(p: ScheduleInput) {
     out.status = p.status;
   }
   if (p.cadence !== undefined) out.cadence = checkCadence(p.cadence);
+  if (p.kind !== undefined) {
+    if (!SCHEDULE_KINDS.includes(p.kind)) throw new board.BoardError(`kind must be ${SCHEDULE_KINDS.join(" or ")}`);
+    out.kind = p.kind;
+  }
+  if (p.report != null) out.report = checkReportSchedule(p.report, out.cadence ? daysBetween(out.cadence as Cadence) : 7);
   for (const k of ["enabled", "skip_if_open"] as const)
     if (p[k] !== undefined) {
       if (typeof p[k] !== "boolean") throw new board.BoardError(`${k} must be true or false`);
@@ -171,15 +203,19 @@ const SQL_VALUE = (v: unknown) =>
 
 export function createSchedule(p: ScheduleInput, actor = "human"): Schedule {
   const v = check(p);
-  if (!v.title) throw new board.BoardError("title is required");
   if (!v.cadence) throw new board.BoardError("cadence is required");
+  if (v.kind === "report") {
+    v.title ??= "Security report {date}";
+    v.report ??= checkReportSchedule({}, daysBetween(v.cadence as Cadence));
+  } else if (v.report) throw new board.BoardError('report settings are for a schedule of kind "report"');
+  if (!v.title) throw new board.BoardError("title is required");
   const count = (board.db.prepare("SELECT COUNT(*) AS n FROM schedules").get() as { n: number }).n;
   if (count >= MAX_SCHEDULES) throw new board.BoardError(`at most ${MAX_SCHEDULES} schedules`);
   const now = Date.now();
   const r = board.db
     .prepare(
-      `INSERT INTO schedules (title, description, type, priority, assignee, workdir, status, cadence, enabled, skip_if_open, next_at, created_at, labels)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO schedules (title, description, type, priority, assignee, workdir, status, cadence, enabled, skip_if_open, next_at, created_at, labels, kind, report)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
     .get(
       v.title as string,
@@ -195,6 +231,8 @@ export function createSchedule(p: ScheduleInput, actor = "human"): Schedule {
       nextAt(v.cadence as Cadence, now),
       now,
       JSON.stringify(v.labels ?? []),
+      (v.kind as string) ?? "task",
+      v.report ? JSON.stringify(v.report) : null,
     ) as { id: number };
   const s = getSchedule(r.id);
   board.emit("schedule.created", actor, null, s);
@@ -204,6 +242,9 @@ export function createSchedule(p: ScheduleInput, actor = "human"): Schedule {
 export function updateSchedule(id: number, p: ScheduleInput, actor = "human"): Schedule {
   const before = getSchedule(id);
   const v = check(p);
+  const kind = (v.kind as ScheduleKind | undefined) ?? before.kind;
+  if (kind === "report" && !v.report && !before.report) v.report = checkReportSchedule({}, daysBetween((v.cadence as Cadence) ?? before.cadence));
+  if (kind === "task" && v.report) throw new board.BoardError('report settings are for a schedule of kind "report"');
   const keys = Object.keys(v);
   if (keys.length) {
     board.db.prepare(`UPDATE schedules SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).run(...keys.map((k) => SQL_VALUE(v[k])), id);
@@ -233,6 +274,8 @@ export interface RunResult {
   schedule: Schedule;
   /** the task it created */
   task_id?: number;
+  /** the report it saved, for a report */
+  report_id?: number;
   /** why it created none: the last one is still open, or the task could not be created */
   skipped?: string;
 }
@@ -245,6 +288,7 @@ export function runSchedule(id: number, actor = "schedule", force = false): RunR
   const s = getSchedule(id);
   const now = Date.now();
   const next = nextAt(s.cadence, now);
+  if (s.kind === "report") return runReport(s, now, next, actor);
   const open = s.last_task_id
     ? (board.db.prepare("SELECT id, status FROM tasks WHERE id = ?").get(s.last_task_id) as { id: number; status: string } | undefined)
     : undefined;
@@ -278,6 +322,37 @@ export function runSchedule(id: number, actor = "schedule", force = false): RunR
     board.db.prepare("UPDATE schedules SET next_at = ?, last_error = ? WHERE id = ?").run(next, why, id);
     board.emit("schedule.skipped", actor, null, { schedule_id: id, reason: why });
     return { schedule: getSchedule(id), skipped: why };
+  }
+}
+
+/** A recurring report's run: the report for the days up to now, saved on the board. */
+function runReport(s: Schedule, now: number, next: number, actor: string): RunResult {
+  const o = s.report ?? checkReportSchedule({}, daysBetween(s.cadence));
+  try {
+    const r = saveReport(
+      {
+        since: now - o.period_days * 86_400_000,
+        until: now,
+        workdir: o.workdir ?? undefined,
+        min_severity: o.min_severity ?? undefined,
+        labels: o.labels.length ? o.labels : undefined,
+        lang: o.lang,
+      },
+      o.format,
+      { title: titleFor(s, now), schedule_id: s.id },
+      actor,
+      now,
+    );
+    board.db
+      .prepare("UPDATE schedules SET next_at = ?, last_at = ?, last_report_id = ?, last_error = NULL, runs = runs + 1 WHERE id = ?")
+      .run(next, now, r.id, s.id);
+    board.emit("schedule.ran", actor, null, { schedule_id: s.id, report_id: r.id });
+    return { schedule: getSchedule(s.id), report_id: r.id };
+  } catch (e) {
+    const why = (e as Error).message;
+    board.db.prepare("UPDATE schedules SET next_at = ?, last_error = ? WHERE id = ?").run(next, why, s.id);
+    board.emit("schedule.skipped", actor, null, { schedule_id: s.id, reason: why });
+    return { schedule: getSchedule(s.id), skipped: why };
   }
 }
 

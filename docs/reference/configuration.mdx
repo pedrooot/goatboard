@@ -57,8 +57,8 @@ The board's **home** is the folder it keeps its state in:
   into `~/.goatboard/agents/`; from then on they are yours to edit, and updates never overwrite them.
 - **From a checkout** (`npm start`, `npm run dev`): the checkout itself, as before, and `board.db` in the directory
   the server starts from. The agents are the repository's `agents/`.
-- **`BOARD_HOME`** sets it for either, database included. `BOARD_DB`, `BOARD_TOKEN_FILE`, `BOARD_AGENTS_DIR` and
-  `BOARD_MIRRORS_DIR` still win over it for their own file or folder.
+- **`BOARD_HOME`** sets it for either, database included. `BOARD_DB`, `BOARD_TOKEN_FILE`, `BOARD_AGENTS_DIR`,
+  `BOARD_MIRRORS_DIR` and `BOARD_REPORTS_DIR` still win over it for their own file or folder.
 
 Two boards with different homes (or ports) are two separate boards. The CLI reads the board token from the same home,
 so give it the same `BOARD_HOME` as the server, or `BOARD_TOKEN`.
@@ -77,6 +77,7 @@ Everything below is in the home. In a checkout, git ignores all of it but `agent
 | `.worktrees/<repo>-task-<N>` | Git worktrees for tasks on repositories. |
 | `workspaces/task-<N>` | Scratch folders for tasks without a working directory. |
 | `.mirrors/<host>/<path>` | Clones of repositories on [remote servers](/guides/remote-servers). |
+| `reports/<id>-<name>` | [Saved security reports](/guides/security-report#saved-reports), readable only by you. `BOARD_REPORTS_DIR` moves them. |
 
 In a checkout, `npm run build` also writes `web/dist/` (the built UI) and `dist/` (the server compiled to JavaScript,
 what the npm package runs). `make clean` removes `web/dist`, `dist`, `logs`, `workspaces` and `.worktrees`, and keeps `board.db`. After it, run

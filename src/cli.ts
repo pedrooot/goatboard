@@ -89,6 +89,7 @@ const HELP = `board — agent task board CLI
   board edit <id> [--title t] [-d desc] [-a assignee] [-p priority] [-t type]   types: task feature bug epic
             [--labels a,b] [-l label]...  --labels replaces them ("" clears), -l adds one
   board labels                            every label in use, with how many tasks carry it
+  board labels pin|unpin <label>...       pin a label as a view in the board's sidebar, or unpin it
   board comment <id> <text>
   board claim [id] [--role r]             (as BOARD_AS / --as)
   board rm <id>
@@ -97,7 +98,7 @@ const HELP = `board — agent task board CLI
   board url                               the link that signs a browser in to the board
 
   security findings (see docs: Security findings):
-  board import <report> [--workdir dir] [--format f] [--todo] [--min-severity s] [--limit n]
+  board import <report> [--workdir dir] [--format f] [--todo] [--min-severity s] [--limit n] [-l label]...
                                           a scanner's report as tasks. formats: sarif trufflehog ocsf nuclei devin github
                                           (detected when left out); --workdir defaults to the current folder
   board findings [--state open,fixed,dismissed] [--severity critical,high]
@@ -110,6 +111,9 @@ const HELP = `board — agent task board CLI
                                           verified ones, mean time to fix, dismissals with their reason. The
                                           format comes from -o's extension (default md); the period from
                                           --since/--until, YYYY-MM-DD (default the last 30 days)
+  board reports                           saved reports (recurring ones and those saved from the board)
+  board reports get <id> [-o file] | rm <id>
+  board sla [critical=7 high=30 … | reset] how long a finding may stay open, by severity (none: no SLA)
   board audit [--since date] [--until date] [--no-tools] > audit.jsonl
                                           the audit log as JSON lines: every board event and agent tool call
   board devin sync [owner/repo]           import Devin Security's findings for the repositories set in Settings
@@ -124,6 +128,10 @@ const HELP = `board — agent task board CLI
                      [-d desc] [-a assignee] [-p 0-3] [-t type] [--workdir dir] [--backlog] [--always]
                                           {date} in the title becomes the run's date; --backlog puts the tasks in
                                           Backlog instead of To do; --always runs even while the last task is open
+  board schedule add [title] --report --every week --day mon --at 08:00 [--format pdf|html|md] [--period days]
+                     [--min-severity s] [--workdir dir] [-l label]... [--lang en|es]
+                                          a recurring security report instead of a task: saved on the board, and
+                                          you are notified; --period defaults to the time between runs
   board schedule run|pause|resume|rm <id> run now (even if the last task is open), pause, resume or delete it
                                           schedule add --template <name> starts from a task template
 
@@ -167,6 +175,8 @@ const { values: o, positionals } = parseArgs({
     hours: { type: "string" },
     backlog: { type: "boolean" },
     always: { type: "boolean" },
+    report: { type: "boolean" },
+    period: { type: "string" },
     template: { type: "string" },
     label: { type: "string", short: "l", multiple: true },
     labels: { type: "string" },
@@ -290,6 +300,7 @@ switch (cmd) {
         status: o.todo ? "todo" : "backlog",
         min_severity: o["min-severity"],
         limit: num(o.limit),
+        labels: o.label,
       },
       as,
     );
@@ -405,14 +416,73 @@ switch (cmd) {
     }
     for (const s of list)
       console.log(
-        `#${pad(s.id, 4)}${pad(cadenceText(s.cadence), 26)}${pad(s.enabled ? `next ${when(s.next_at)}` : "paused", 23)}${s.title}${s.last_task_id ? `  (last #${s.last_task_id})` : ""}${s.last_error ? `  — ${s.last_error}` : ""}`,
+        `#${pad(s.id, 4)}${pad(cadenceText(s.cadence), 26)}${pad(s.enabled ? `next ${when(s.next_at)}` : "paused", 23)}${s.kind === "report" ? `[report ${s.report.format}, ${s.report.period_days} days] ` : ""}${s.title}${s.last_task_id ? `  (last #${s.last_task_id})` : ""}${s.last_report_id ? `  (last report ${s.last_report_id})` : ""}${s.last_error ? `  — ${s.last_error}` : ""}`,
       );
     break;
   }
   case "labels": {
+    const [sub, ...rest] = args;
+    const views: string[] = await api("GET", "/api/label-views");
+    if (sub === "pin" || sub === "unpin") {
+      if (!rest.length) die(`board labels ${sub} <label>...`);
+      const given = rest.map((l) => l.trim().toLowerCase().replace(/\s+/g, "-"));
+      const next = sub === "pin" ? [...views, ...given.filter((l) => !views.includes(l))] : views.filter((l) => !given.includes(l));
+      const saved: string[] = await api("PUT", "/api/label-views", { labels: next }, as);
+      console.log(saved.length ? `pinned: ${saved.join(", ")}` : "(no pinned labels)");
+      break;
+    }
+    if (sub) die("board labels [pin|unpin <label>...]");
     const list = await api("GET", "/api/labels");
     if (!list.length) console.log("(no labels)");
-    for (const l of list) console.log(`${pad(l.count, 6)}${l.label}`);
+    for (const l of list) console.log(`${pad(l.count, 6)}${l.label}${views.includes(l.label) ? "  (pinned)" : ""}`);
+    break;
+  }
+  case "sla": {
+    const sev = ["critical", "high", "medium", "low", "info"];
+    let r: { sla_days: Record<string, number | null>; defaults: Record<string, number | null> };
+    if (args[0] === "reset") r = await api("DELETE", "/api/findings/sla", undefined, as);
+    else if (args.length) {
+      const patch: Record<string, string | null> = {};
+      for (const a of args) {
+        const [k, v] = a.split("=");
+        if (!k || v === undefined) die("board sla critical=7 high=30 … (a number of days, or none)");
+        patch[k.toLowerCase()] = v === "none" ? null : v;
+      }
+      r = await api("PATCH", "/api/findings/sla", patch, as);
+    } else r = await api("GET", "/api/findings/sla");
+    for (const s of sev)
+      console.log(
+        `${pad(s, 10)}${pad(r.sla_days[s] == null ? "none" : `${r.sla_days[s]} days`, 12)}${r.sla_days[s] === r.defaults[s] ? "" : `(default ${r.defaults[s] ?? "none"})`}`,
+      );
+    break;
+  }
+  case "reports": {
+    const [sub, ref] = args;
+    if (sub === "rm" && ref) {
+      await api("DELETE", `/api/reports/${ref}`, undefined, as);
+      console.log(`deleted report ${ref}`);
+      break;
+    }
+    if (sub === "get" && ref) {
+      const res = await fetch(`${BASE}/api/reports/${ref}`, { headers: { authorization: `Bearer ${TOKEN}` } }).catch(() =>
+        die(`cannot reach ${BASE} — is the server running?`),
+      );
+      if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
+      // only a bare file name from the server, never a path
+      const given = res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1];
+      const name = given && /^[\w.-]+$/.test(given) && !given.startsWith(".") ? given : `report-${ref}`;
+      const out = o.output ?? name;
+      writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+      console.log(`wrote ${out}`);
+      break;
+    }
+    if (sub) die("board reports [get <id> [-o file] | rm <id>]");
+    const list = await api("GET", "/api/reports");
+    if (!list.length) console.log("(no saved reports)");
+    for (const r of list)
+      console.log(
+        `${pad(r.id, 6)}${pad(when(r.created_at), 18)}${pad(r.format, 6)}${pad(`${r.summary.open_total} open, ${r.summary.overdue} late`, 22)}${r.title}`,
+      );
     break;
   }
   case "templates": {
@@ -472,7 +542,7 @@ switch (cmd) {
         o.workdir ??= tp.workdir ?? undefined;
         if (!rest.length && tp.title.trim()) rest.push(tp.title.trim());
       }
-      if (!rest.length) die("title required");
+      if (!rest.length && !o.report) die("title required");
       const every = o.every === "daily" ? "day" : o.every === "weekly" ? "week" : o.every;
       const cadence =
         every === "hours"
@@ -485,18 +555,32 @@ switch (cmd) {
       const s = await api(
         "POST",
         "/api/schedules",
-        {
-          title: rest.join(" "),
-          description: o.desc,
-          assignee: o.assignee,
-          priority: num(o.priority),
-          type: o.type,
-          workdir: o.workdir,
-          labels: o.label ?? tp?.labels,
-          status: o.backlog ? "backlog" : "todo",
-          skip_if_open: !o.always,
-          cadence,
-        },
+        o.report
+          ? {
+              kind: "report",
+              title: rest.join(" ") || undefined,
+              cadence,
+              report: {
+                format: o.format ?? "pdf",
+                period_days: num(o.period),
+                min_severity: o["min-severity"],
+                workdir: o.workdir && resolve(o.workdir),
+                labels: o.label,
+                lang: o.lang,
+              },
+            }
+          : {
+              title: rest.join(" "),
+              description: o.desc,
+              assignee: o.assignee,
+              priority: num(o.priority),
+              type: o.type,
+              workdir: o.workdir,
+              labels: o.label ?? tp?.labels,
+              status: o.backlog ? "backlog" : "todo",
+              skip_if_open: !o.always,
+              cadence,
+            },
         as,
       );
       console.log(`schedule #${s.id}: ${s.title}, ${cadenceText(s.cadence)}; next ${when(s.next_at)}`);
@@ -507,7 +591,7 @@ switch (cmd) {
         console.log(`deleted schedule #${rest[0]}`);
       } else if (sub === "run") {
         const r = await api("POST", `${path}/run`, {}, as);
-        console.log(r.task_id ? `created #${r.task_id}` : `no task: ${r.skipped}`);
+        console.log(r.task_id ? `created #${r.task_id}` : r.report_id ? `saved report ${r.report_id}` : `no task: ${r.skipped}`);
       } else {
         const s = await api("PATCH", path, { enabled: sub === "resume" }, as);
         console.log(`schedule #${s.id} ${s.enabled ? `resumed; next ${when(s.next_at)}` : "paused"}`);

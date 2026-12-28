@@ -657,6 +657,8 @@ export interface ImportOptions {
   min_severity?: Severity;
   /** at most this many new tasks, the most severe first (default 100) */
   limit?: number;
+  /** labels for the tasks: new ones get them, and tasks already on the board gain those they lack */
+  labels?: string[] | string;
   /**
    * whether what this scan no longer reports counts as fixed (default true). Off for imports by agents: a report an
    * agent hands in proves what it contains, not what it leaves out, so only the person's scans verify fixes.
@@ -688,6 +690,7 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
   const min = opts.min_severity ?? "low";
   if (!SEVERITIES.includes(min)) throw new board.BoardError(`invalid min_severity: ${min}`);
   const limit = opts.limit ?? 100;
+  const labels = board.normalizeLabels(opts.labels);
   if (!Number.isInteger(limit) || limit < 0) throw new board.BoardError("limit must be a whole number");
   // one folder, one spelling: ~/code/shop and /Users/me/code/shop are the same findings
   const given = opts.workdir?.trim();
@@ -739,6 +742,15 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
         .prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1, gone_at = NULL, ref = COALESCE(?, ref) WHERE id = ?")
         .run(t, p.ref ?? null, known.id);
       const task = board.getTask(known.task_id);
+      // a later scan with labels adds them to the tasks it already made, so a client's report finds them all
+      const missing = labels.filter((l) => !task.labels.includes(l));
+      if (missing.length) {
+        try {
+          board.updateTask(task.id, { labels: [...task.labels, ...missing] }, actor);
+        } catch {
+          // more labels than a task may carry: it keeps its own
+        }
+      }
       if (known.dismissed_reason) res.dismissed++;
       else if (task.status === "done") {
         // marked done, but the scanner still sees it: the fix did not hold, or it came back
@@ -761,6 +773,7 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
         priority: PRIORITY[p.severity],
         // as the person wrote it (~/code/shop), like any other task; findings match on the resolved path
         workdir: given || null,
+        labels,
       },
       actor,
     );
@@ -862,20 +875,53 @@ board.bus.on("event", (ev: board.BoardEvent) => {
   else if (before.status === "done") board.db.prepare("UPDATE findings SET closed_at = NULL, verified_at = NULL WHERE task_id = ?").run(ev.task_id);
 });
 
-/** How long a finding may stay open, by severity, before it is overdue. */
-export const SLA_DAYS: Record<Severity, number | null> = { critical: 7, high: 30, medium: 90, low: 180, info: null };
+/** How long a finding may stay open, by severity, before it is overdue: the defaults, changed in Settings. */
+export const DEFAULT_SLA_DAYS: Record<Severity, number | null> = { critical: 7, high: 30, medium: 90, low: 180, info: null };
+/** The longest SLA: ten years is already "never", and a typo of extra digits is not a plan. */
+export const MAX_SLA_DAYS = 3650;
 const DAY = 86_400_000;
+
+/** The SLAs in force: the person's, over the defaults. null is "no SLA": never overdue. */
+export const getSlaDays = (): Record<Severity, number | null> => ({
+  ...DEFAULT_SLA_DAYS,
+  ...board.getSetting<Partial<Record<Severity, number | null>>>("sla_days", {}),
+});
+
+/** Changes some severities' SLAs: a whole number of days, or null (or "none") for no SLA. Returns them all. */
+export function setSlaDays(patch: unknown): Record<Severity, number | null> {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new board.BoardError("expected an object of severity: days");
+  const next = getSlaDays();
+  for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
+    if (!SEVERITIES.includes(k as Severity)) throw new board.BoardError(`unknown severity ${k}, expected ${SEVERITIES.join(", ")}`);
+    if (v === null || v === "" || v === "none") next[k as Severity] = null;
+    else {
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_SLA_DAYS)
+        throw new board.BoardError(`${k}: a whole number of days from 1 to ${MAX_SLA_DAYS}, or null for no SLA`);
+      next[k as Severity] = n;
+    }
+  }
+  board.setSetting("sla_days", next);
+  return next;
+}
+
+/** Back to the defaults. */
+export function resetSlaDays() {
+  board.setSetting("sla_days", {});
+  return getSlaDays();
+}
 
 /** Where the board stands on security findings: what is open, how fast fixes come, what is overdue. Dismissed ones count apart. */
 export function findingMetrics(now = Date.now()) {
   const all = listFindings();
+  const sla_days = getSlaDays();
   const by = <T>(f: (s: Severity) => T) => Object.fromEntries(SEVERITIES.map((s) => [s, f(s)])) as Record<Severity, T>;
   const open = all.filter((f) => f.state === "open");
   const closed = all.filter((f) => (f.state === "fixed" || f.state === "verified") && f.closed_at);
   const days = (ms: number) => Math.round((ms / DAY) * 10) / 10;
   const mean = (xs: number[]) => (xs.length ? days(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
   const overdue = open.filter((f) => {
-    const sla = SLA_DAYS[f.severity as Severity];
+    const sla = sla_days[f.severity as Severity];
     return sla != null && now - f.first_seen > sla * DAY;
   });
   const oldest = open.reduce<(typeof open)[number] | null>((o, f) => (!o || f.first_seen < o.first_seen ? f : o), null);
@@ -888,7 +934,7 @@ export function findingMetrics(now = Date.now()) {
     /** mean days from first seen to done, over every fixed or verified finding */
     mean_days_to_fix: mean(closed.map((f) => (f.closed_at as number) - f.first_seen)),
     mean_days_to_fix_by_severity: by((s) => mean(closed.filter((f) => f.severity === s).map((f) => (f.closed_at as number) - f.first_seen))),
-    sla_days: SLA_DAYS,
+    sla_days,
     overdue: overdue.map((f) => ({ task_id: f.task_id, severity: f.severity, title: f.title, days_open: days(now - f.first_seen) })),
     oldest_open: oldest
       ? { task_id: oldest.task_id, severity: oldest.severity, title: oldest.title, days_open: days(now - oldest.first_seen) }

@@ -25,11 +25,14 @@ import {
   NOTIFY_KINDS,
   type NotifySettings,
   type PrMode,
+  type ReportFormat,
   type Run,
   type RunnerState,
+  type SavedReport,
   type Schedule,
   SEVERITIES,
   type Severity,
+  type SlaState,
   STATUSES,
   type Status,
   TASK_TYPES,
@@ -135,7 +138,14 @@ function useBoard() {
 
 type Guard = (p: Promise<unknown>) => Promise<unknown>;
 type B = ReturnType<typeof useBoard>;
-type View = { kind: "all" } | { kind: "needs" } | { kind: "running" } | { kind: "security" } | { kind: "activity" } | { kind: "agent"; name: string };
+type View =
+  | { kind: "all" }
+  | { kind: "needs" }
+  | { kind: "running" }
+  | { kind: "security" }
+  | { kind: "activity" }
+  | { kind: "agent"; name: string }
+  | { kind: "label"; name: string };
 
 /** Groups in the order you want to look at them: what moves first, what's finished last. */
 const GROUPS: Status[] = ["in_progress", "blocked", "review", "todo", "backlog", "done"];
@@ -152,6 +162,13 @@ const stroke = { stroke: "currentColor", strokeWidth: 1.5, fill: "none", strokeL
 const Icon = {
   plus: svg(14, <path d="M8 3.5v9M3.5 8h9" {...stroke} strokeWidth={1.7} />),
   close: svg(14, <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" {...stroke} strokeWidth={1.7} />),
+  tag: svg(
+    14,
+    <>
+      <path d="M2.5 8.2V3.3a.8.8 0 0 1 .8-.8h4.9l5.3 5.3-5.7 5.7z" {...stroke} strokeWidth={1.4} strokeLinejoin="round" />
+      <circle cx="5.4" cy="5.4" r="1" fill="currentColor" />
+    </>,
+  ),
   download: svg(14, <path d="M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10" {...stroke} strokeWidth={1.5} />),
   search: svg(
     14,
@@ -542,10 +559,12 @@ export default function App() {
       const n = (e as CustomEvent<BoardNotification>).detail;
       if (browserNotifyState() !== "on") return;
       if (n.kind !== "test" && document.visibilityState === "visible" && document.hasFocus()) return;
-      const note = new Notification(L.notifyTitle[n.kind], { body: L.notifyBody(n), tag: `${n.kind}-${n.task_id ?? ""}` });
+      const note = new Notification(L.notifyTitle[n.kind], { body: L.notifyBody(n), tag: `${n.kind}-${n.task_id ?? n.report_id ?? ""}` });
       note.onclick = () => {
         window.focus();
         if (n.task_id) setOpenId(n.task_id);
+        // a recurring report: download it
+        if (n.kind === "report" && n.report_id) window.location.assign(`/api/reports/${n.report_id}`);
         note.close();
       };
     };
@@ -587,6 +606,7 @@ export default function App() {
       if (view.kind === "running" && !running.has(t.id) && !t.claimed_by) return false;
       if (view.kind === "needs" && !needsYou.has(t.id)) return false;
       if (view.kind === "security" && !t.finding_severity) return false;
+      if (view.kind === "label" && !t.labels.includes(view.name)) return false;
       if (view.kind === "agent" && t.assignee !== view.name && t.claimed_by !== view.name && running.get(t.id)?.agent !== view.name) return false;
       if (hideDone && t.status === "done" && view.kind !== "needs") return false;
       if (!q) return true;
@@ -669,6 +689,7 @@ export default function App() {
         <div className="topbar">
           <h1>
             {view.kind === "agent" && <Avatar name={view.name} size={20} />}
+            {view.kind === "label" && <span className="title-tag">{Icon.tag}</span>}
             {title}
           </h1>
           {view.kind !== "activity" && <span className="count">{visible.length}</span>}
@@ -853,6 +874,73 @@ export default function App() {
 
 // ---------------------------------------------------------------- sidebar
 
+/** Labels pinned in the sidebar (GET /api/label-views): each a view of the tasks carrying it, with how many are open. */
+function LabelViews({ b, view, setView, guard }: { b: B; view: View; setView: (v: View) => void; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [pinned, setPinned] = useState<string[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is the refetch trigger for live board events
+  useEffect(() => {
+    api.labelViews().then(setPinned, () => {});
+  }, [b.tick]);
+  const open = (l: string) => b.tasks.filter((t) => t.status !== "done" && t.labels.includes(l)).length;
+  const inUse = [...new Set(b.tasks.flatMap((t) => t.labels))]
+    .filter((l) => !pinned.includes(l))
+    .sort((a, c) => b.tasks.filter((t) => t.labels.includes(c)).length - b.tasks.filter((t) => t.labels.includes(a)).length || a.localeCompare(c));
+  const save = (next: string[]) => guard(api.setLabelViews(next).then(setPinned));
+  return (
+    <>
+      <div className="nav-head">
+        <span>{L.labelsLabel}</span>
+        <Menu
+          className="pin-menu"
+          align="right"
+          label={L.pinLabel}
+          trigger={Icon.plus}
+          items={
+            inUse.length
+              ? inUse.slice(0, 30).map((l) => ({ key: l, label: l, icon: Icon.tag, onSelect: () => save([...pinned, l]) }))
+              : [{ key: "none", label: <span className="muted">{L.noLabelsYet}</span>, onSelect: () => {} }]
+          }
+        />
+      </div>
+      {pinned.length > 0 && (
+        <nav className="nav">
+          {pinned.map((l) => {
+            const on = view.kind === "label" && view.name === l;
+            const count = open(l);
+            return (
+              <div key={l} className="agent-row has-menu">
+                <button type="button" className={`nav-item ${on ? "on" : ""}`} onClick={() => setView({ kind: "label", name: l })}>
+                  <span className="nav-icon">{Icon.tag}</span>
+                  <span className="nav-label">{l}</span>
+                  {count > 0 && <span className="nav-count">{count}</span>}
+                </button>
+                <Menu
+                  className="agent-menu"
+                  align="right"
+                  label={L.labelActions(l)}
+                  trigger={Icon.dots}
+                  items={[
+                    {
+                      key: "unpin",
+                      label: L.unpinLabel,
+                      icon: Icon.close,
+                      onSelect: () => {
+                        save(pinned.filter((x) => x !== l));
+                        if (on) setView({ kind: "all" });
+                      },
+                    },
+                  ]}
+                />
+              </div>
+            );
+          })}
+        </nav>
+      )}
+    </>
+  );
+}
+
 function Sidebar({
   b,
   view,
@@ -907,6 +995,8 @@ function Sidebar({
         )}
         {nav({ kind: "activity" }, Icon.pulse, L.activity)}
       </nav>
+
+      <LabelViews b={b} view={view} setView={setView} guard={guard} />
 
       {
         <>
@@ -1303,38 +1393,103 @@ function GitSettings({ r, guard }: { r: RunnerState; guard: Guard }) {
 function SecuritySettings({ r, guard }: { r: RunnerState; guard: Guard }) {
   const { t: L } = usePrefs();
   return (
+    <>
+      <SlaSettings guard={guard} />
+      <div className="set-card">
+        <div className="set-row" title={L.securityGateTitle}>
+          <span>{L.securityGate}</span>
+          <div className="seg">
+            {[false, true].map((on) => (
+              <button
+                type="button"
+                key={String(on)}
+                aria-pressed={r.security_gate === on}
+                className={r.security_gate === on ? "on" : ""}
+                onClick={() => guard(api.setRunner({ security_gate: on }))}
+              >
+                {on ? L.on : L.off}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="set-hint">{L.securityGateHint(r.security_gate)}</div>
+        {r.security_gate && (
+          <label className="set-paths">
+            <span>{L.sensitivePaths}</span>
+            <textarea
+              className="mono"
+              rows={6}
+              spellCheck={false}
+              defaultValue={r.sensitive_paths.join("\n")}
+              key={r.sensitive_paths.join("|")}
+              onBlur={(e) => guard(api.setRunner({ sensitive_paths: e.target.value.split("\n") }))}
+            />
+            <span className="set-hint">{L.sensitivePathsHint}</span>
+          </label>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** How many days a finding may stay open, by severity, before it is overdue: blank is no SLA. */
+function SlaSettings({ guard }: { guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [sla, setSla] = useState<SlaState | null>(null);
+  const [bad, setBad] = useState<Severity | null>(null);
+  useEffect(() => {
+    api.sla().then(setSla, () => {});
+  }, []);
+  if (!sla) return null;
+  const save = (s: Severity, input: HTMLInputElement) => {
+    const raw = input.value.trim();
+    const v = raw === "" ? null : Number(raw);
+    if (v !== null && (!Number.isInteger(v) || v < 1 || v > 3650)) {
+      setBad(s);
+      return;
+    }
+    setBad(null);
+    if (v === sla.sla_days[s]) return;
+    guard(api.setSla({ [s]: v }).then(setSla));
+  };
+  const changed = SEVERITIES.some((s) => sla.sla_days[s] !== sla.defaults[s]);
+  return (
     <div className="set-card">
-      <div className="set-row" title={L.securityGateTitle}>
-        <span>{L.securityGate}</span>
-        <div className="seg">
-          {[false, true].map((on) => (
-            <button
-              type="button"
-              key={String(on)}
-              aria-pressed={r.security_gate === on}
-              className={r.security_gate === on ? "on" : ""}
-              onClick={() => guard(api.setRunner({ security_gate: on }))}
-            >
-              {on ? L.on : L.off}
-            </button>
+      <div className="set-row stack" title={L.slaHint}>
+        <span>{L.slaTitle}</span>
+        <div className="token-grid sla-grid">
+          {SEVERITIES.map((s) => (
+            <label key={s} className={`token-limit ${bad === s ? "bad" : ""}`}>
+              <span className={`pill sev ${s}`}>{L.severity[s]}</span>
+              <span className="sla-input">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder={L.noSla}
+                  defaultValue={sla.sla_days[s] ?? ""}
+                  key={`${s}-${sla.sla_days[s] ?? ""}`}
+                  aria-invalid={bad === s}
+                  aria-label={`${L.severity[s]}: ${L.slaDaysUnit}`}
+                  onBlur={(ev) => save(s, ev.currentTarget)}
+                  onKeyDown={(ev) => ev.key === "Enter" && ev.currentTarget.blur()}
+                />
+                <span className="muted">{L.slaDaysUnit}</span>
+              </span>
+            </label>
           ))}
         </div>
       </div>
-      <div className="set-hint">{L.securityGateHint(r.security_gate)}</div>
-      {r.security_gate && (
-        <label className="set-paths">
-          <span>{L.sensitivePaths}</span>
-          <textarea
-            className="mono"
-            rows={6}
-            spellCheck={false}
-            defaultValue={r.sensitive_paths.join("\n")}
-            key={r.sensitive_paths.join("|")}
-            onBlur={(e) => guard(api.setRunner({ sensitive_paths: e.target.value.split("\n") }))}
-          />
-          <span className="set-hint">{L.sensitivePathsHint}</span>
-        </label>
-      )}
+      <div className="set-hint">
+        {bad ? L.slaInvalid : L.slaHint}
+        {changed && (
+          <>
+            {" "}
+            <button type="button" className="link-btn" onClick={() => guard(api.resetSla().then(setSla))}>
+              {L.slaReset}
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -1753,6 +1908,11 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
     type: "task" as TaskType,
     priority: 0,
     labels: [] as string[],
+    kind: "task" as Schedule["kind"],
+    format: "pdf" as ReportFormat,
+    period: "",
+    min: "" as Severity | "",
+    rlang: lang as "en" | "es",
   };
   const [f, setF] = useState(blank);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -1781,21 +1941,38 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
           className="sch-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!f.title.trim()) return;
+            const report = f.kind === "report";
+            if (!report && !f.title.trim()) return;
             guard(
               api
-                .createSchedule({
-                  title: f.title,
-                  description: f.description,
-                  cadence: cadence(),
-                  workdir: f.workdir || null,
-                  assignee: f.assignee || null,
-                  status: f.status,
-                  skip_if_open: f.skip,
-                  type: f.type,
-                  priority: f.priority,
-                  labels: f.labels,
-                })
+                .createSchedule(
+                  report
+                    ? {
+                        kind: "report",
+                        title: f.title.trim() || undefined,
+                        cadence: cadence(),
+                        report: {
+                          format: f.format,
+                          period_days: f.period ? Number(f.period) : undefined,
+                          min_severity: f.min || null,
+                          workdir: f.workdir || null,
+                          labels: f.labels,
+                          lang: f.rlang,
+                        },
+                      }
+                    : {
+                        title: f.title,
+                        description: f.description,
+                        cadence: cadence(),
+                        workdir: f.workdir || null,
+                        assignee: f.assignee || null,
+                        status: f.status,
+                        skip_if_open: f.skip,
+                        type: f.type,
+                        priority: f.priority,
+                        labels: f.labels,
+                      },
+                )
                 .then(() => {
                   setF(blank);
                   load();
@@ -1803,7 +1980,14 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
             );
           }}
         >
-          {templates.length > 0 && (
+          <div className="seg sch-kind">
+            {(["task", "report"] as const).map((k) => (
+              <button type="button" key={k} aria-pressed={f.kind === k} className={f.kind === k ? "on" : ""} onClick={() => set({ kind: k })}>
+                {L.schKind[k]}
+              </button>
+            ))}
+          </div>
+          {f.kind === "task" && templates.length > 0 && (
             <select
               value=""
               aria-label={L.tplFrom}
@@ -1829,8 +2013,15 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
               ))}
             </select>
           )}
-          <input placeholder={L.schTitle} value={f.title} maxLength={200} onChange={(e) => set({ title: e.target.value })} />
-          <textarea placeholder={L.schDescription} rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} />
+          <input
+            placeholder={f.kind === "report" ? L.schReportTitle : L.schTitle}
+            value={f.title}
+            maxLength={200}
+            onChange={(e) => set({ title: e.target.value })}
+          />
+          {f.kind === "task" && (
+            <textarea placeholder={L.schDescription} rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} />
+          )}
           <div className="sch-when">
             <div className="seg">
               {(["hours", "day", "week"] as const).map((k) => (
@@ -1859,47 +2050,130 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
               </>
             )}
           </div>
-          <div className="sch-when">
-            <input
-              className="mono"
-              placeholder={L.devinWorkdir}
-              value={f.workdir}
-              spellCheck={false}
-              onChange={(e) => set({ workdir: e.target.value })}
-            />
-            <select value={f.assignee} aria-label={L.schAssignee} onChange={(e) => set({ assignee: e.target.value })}>
-              <option value="">{L.schAnyAgent}</option>
-              {agents.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-            <div className="seg">
-              {(["todo", "backlog"] as const).map((k) => (
-                <button type="button" key={k} aria-pressed={f.status === k} className={f.status === k ? "on" : ""} onClick={() => set({ status: k })}>
-                  {L.schStatus[k]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="sch-when">
-            <span className="sch-label">{L.labelsLabel}</span>
-            <LabelEditor value={f.labels} onChange={(labels) => set({ labels })} />
-          </div>
-          <label className="switch compact">
-            <input type="checkbox" checked={f.skip} onChange={(e) => set({ skip: e.target.checked })} />
-            <span className="track" />
-            <span className="switch-text">
-              <b>{L.schSkip}</b>
-            </span>
-          </label>
+          {f.kind === "report" ? (
+            <>
+              <div className="sch-when">
+                <div className="seg">
+                  {(["pdf", "html", "md"] as const).map((k) => (
+                    <button
+                      type="button"
+                      key={k}
+                      aria-pressed={f.format === k}
+                      className={f.format === k ? "on" : ""}
+                      onClick={() => set({ format: k })}
+                    >
+                      {k === "md" ? "Markdown" : k.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                <label>
+                  {L.schPeriod}
+                  <input
+                    className="num"
+                    type="number"
+                    min={1}
+                    max={366}
+                    placeholder={String(f.every === "week" ? 7 : f.every === "day" ? 1 : Math.max(1, Math.ceil(f.hours / 24)))}
+                    value={f.period}
+                    onChange={(e) => set({ period: e.target.value })}
+                  />
+                  {L.slaDaysUnit}
+                </label>
+                <div className="seg">
+                  {(["en", "es"] as const).map((k) => (
+                    <button
+                      type="button"
+                      key={k}
+                      aria-pressed={f.rlang === k}
+                      className={f.rlang === k ? "on" : ""}
+                      onClick={() => set({ rlang: k })}
+                    >
+                      {k.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="sch-when">
+                <span className="sch-label">{L.reportMinSeverity}</span>
+                <div className="seg">
+                  {SEVERITIES.map((k) => (
+                    <button
+                      type="button"
+                      key={k}
+                      aria-pressed={(f.min || "info") === k}
+                      className={(f.min || "info") === k ? "on" : ""}
+                      onClick={() => set({ min: k === "info" ? "" : k })}
+                    >
+                      {L.severity[k]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="sch-when">
+                <input
+                  className="mono"
+                  placeholder={L.schReportWorkdir}
+                  value={f.workdir}
+                  spellCheck={false}
+                  onChange={(e) => set({ workdir: e.target.value })}
+                />
+              </div>
+              <div className="sch-when">
+                <span className="sch-label">{L.schReportLabels}</span>
+                <LabelEditor value={f.labels} onChange={(labels) => set({ labels })} />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="sch-when">
+                <input
+                  className="mono"
+                  placeholder={L.devinWorkdir}
+                  value={f.workdir}
+                  spellCheck={false}
+                  onChange={(e) => set({ workdir: e.target.value })}
+                />
+                <select value={f.assignee} aria-label={L.schAssignee} onChange={(e) => set({ assignee: e.target.value })}>
+                  <option value="">{L.schAnyAgent}</option>
+                  {agents.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+                <div className="seg">
+                  {(["todo", "backlog"] as const).map((k) => (
+                    <button
+                      type="button"
+                      key={k}
+                      aria-pressed={f.status === k}
+                      className={f.status === k ? "on" : ""}
+                      onClick={() => set({ status: k })}
+                    >
+                      {L.schStatus[k]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="sch-when">
+                <span className="sch-label">{L.labelsLabel}</span>
+                <LabelEditor value={f.labels} onChange={(labels) => set({ labels })} />
+              </div>
+              <label className="switch compact">
+                <input type="checkbox" checked={f.skip} onChange={(e) => set({ skip: e.target.checked })} />
+                <span className="track" />
+                <span className="switch-text">
+                  <b>{L.schSkip}</b>
+                </span>
+              </label>
+            </>
+          )}
           <div>
-            <button type="submit" className="btn primary" disabled={!f.title.trim()}>
+            <button type="submit" className="btn primary" disabled={f.kind === "task" && !f.title.trim()}>
               {L.schAdd}
             </button>
           </div>
-          <span className="set-hint">{L.schHint}</span>
+          <span className="set-hint">{f.kind === "report" ? L.schReportHint : L.schHint}</span>
         </form>
       </div>
       {list.length > 0 && (
@@ -1908,10 +2182,22 @@ function ScheduleSettings({ guard }: { guard: Guard }) {
           {list.map((s) => (
             <div className={`sch-item ${s.enabled ? "" : "off"}`} key={s.id}>
               <div className="sch-item-main">
-                <b>{s.title}</b>
+                <b>
+                  {s.kind === "report" && <span className="sch-tag">{L.schKind.report}</span>}
+                  {s.title}
+                </b>
                 <span className="set-hint">
                   {L.schCadence(s.cadence)} · {s.enabled ? L.schNext(whenText(s.next_at, lang)) : L.schPaused}
+                  {s.kind === "report" && s.report ? ` · ${s.report.format.toUpperCase()}, ${L.lastNDays(s.report.period_days)}` : ""}
                   {s.last_task_id ? ` · ${L.schLast(s.last_task_id)}` : ""}
+                  {s.last_report_id ? (
+                    <>
+                      {" · "}
+                      <a href={`/api/reports/${s.last_report_id}`} download>
+                        {L.schLastReport}
+                      </a>
+                    </>
+                  ) : null}
                 </span>
                 {s.last_error && <span className="set-hint">{L.schSkipped(s.last_error)}</span>}
               </div>
@@ -4431,8 +4717,14 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
   const [since, setSince] = useState(daysAgo(30));
   const [until, setUntil] = useState(today);
   const [min, setMin] = useState<Severity>("info");
+  const [keep, setKeep] = useState(false);
+  const [saved, setSaved] = useState<SavedReport[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const loadSaved = () => api.reports().then(setSaved, () => {});
+  useEffect(() => {
+    api.reports().then(setSaved, () => {});
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -4440,6 +4732,14 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError("");
     try {
+      if (keep) {
+        // kept on the board, then downloaded from there
+        const r = await api.saveReport({ format, since, until, min_severity: min, lang });
+        window.location.assign(`/api/reports/${r.id}`);
+        onClose();
+        setBusy(false);
+        return;
+      }
       const { blob, name } = await api.findingsReport({ format, since, until, min_severity: min, lang });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -4508,6 +4808,13 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         </div>
+        <label className="check">
+          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+          <span>
+            {L.keepReport}
+            <span className="hint">{L.keepReportHint}</span>
+          </span>
+        </label>
         {error && <p className="form-error">{error}</p>}
         <div className="modal-foot">
           <span className="grow" />
@@ -4518,6 +4825,30 @@ function ReportDialog({ onClose }: { onClose: () => void }) {
             {L.download}
           </button>
         </div>
+        {saved.length > 0 && (
+          <div className="saved-reports">
+            <span className="label">{L.savedReports}</span>
+            {saved.slice(0, 8).map((r) => (
+              <div key={r.id} className="saved-report">
+                <a href={`/api/reports/${r.id}`} download>
+                  {r.title}
+                </a>
+                <span className="muted">
+                  {r.format.toUpperCase()} · {ago(r.created_at)} · {L.savedSummary(r.summary.open_total, r.summary.overdue)}
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn tiny"
+                  aria-label={L.deleteReport(r.title)}
+                  title={L.deleteReport(r.title)}
+                  onClick={() => api.deleteReport(r.id).then(loadSaved, (err: Error) => setError(err.message))}
+                >
+                  {Icon.trash}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </form>
     </div>
   );
@@ -4559,6 +4890,7 @@ function ImportDialog({ onClose, onShow, guard }: { onClose: () => void; onShow:
   const [workdir, setWorkdir] = useState(() => localStorage.getItem("lastWorkdir") ?? "");
   const [ready, setReady] = useState(false);
   const [min, setMin] = useState<Severity>("low");
+  const [labels, setLabels] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
 
@@ -4569,7 +4901,7 @@ function ImportDialog({ onClose, onShow, guard }: { onClose: () => void; onShow:
     if (workdir.trim()) localStorage.setItem("lastWorkdir", workdir.trim());
     const report = await file.text();
     await guard(
-      api.importFindings({ report, workdir: workdir.trim() || null, status: ready ? "todo" : "backlog", min_severity: min }).then(setResult),
+      api.importFindings({ report, workdir: workdir.trim() || null, status: ready ? "todo" : "backlog", min_severity: min, labels }).then(setResult),
     );
     setBusy(false);
   };
@@ -4605,6 +4937,11 @@ function ImportDialog({ onClose, onShow, guard }: { onClose: () => void; onShow:
               </button>
             ))}
           </div>
+        </div>
+        <div className="field">
+          <span className="label">{L.labelsLabel}</span>
+          <LabelEditor value={labels} onChange={setLabels} />
+          <span className="hint">{L.importLabelsHint}</span>
         </div>
         <label className="check">
           <input type="checkbox" checked={ready} onChange={(e) => setReady(e.target.checked)} />

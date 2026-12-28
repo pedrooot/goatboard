@@ -37,7 +37,7 @@ Two kinds of lines:
 The *Security* view opens with a summary of your findings: how many are open, by severity, how many are overdue, how
 many were fixed and verified, and the mean time to fix. Click the overdue count to open the oldest overdue one.
 
-A finding is **overdue** when it has been open longer than its severity allows:
+A finding is **overdue** when it has been open longer than its severity's SLA. By default:
 
 | Severity | Days |
 |---|---|
@@ -45,7 +45,27 @@ A finding is **overdue** when it has been open longer than its severity allows:
 | High | 30 |
 | Medium | 90 |
 | Low | 180 |
-| Info | never overdue |
+| Info | no SLA: never overdue |
+
+### Your own SLAs
+
+Change them in **Settings → Security → SLA by severity**: a whole number of days for each severity, from 1 to 3650,
+or empty for no SLA (that severity is then never overdue). **Back to the defaults** shows once you have changed one.
+The board keeps them in its settings, and the overdue counts, the *Security* view, `board metrics`, the
+[security report](/guides/security-report) and its recurring copies all use them from that moment on, including for
+findings already open.
+
+From the terminal:
+
+```bash
+npm run board -- sla                          # the SLAs in use, with the defaults you changed
+npm run board -- sla critical=3 high=14       # change some
+npm run board -- sla info=7 low=none          # "none" is no SLA
+npm run board -- sla reset                    # back to the defaults
+```
+
+Or `PATCH /api/findings/sla` with `{"critical": 3, "low": null}` (`null` is no SLA) and `DELETE /api/findings/sla` to
+go back to the defaults.
 
 **Time to fix** runs from the first scan that reported the finding to the moment its task was done. Dismissed findings
 count apart and are never overdue.

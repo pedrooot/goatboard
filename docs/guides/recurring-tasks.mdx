@@ -69,6 +69,36 @@ ordinary task on a schedule. In *To do*, the agents pick it up like any other; i
 Each task says where it came from at the end of its description (*Created by schedule #3, every Monday at 09:00*), and
 its author is `schedule` (yours, with **Run now**). Deleting a schedule leaves the tasks it made.
 
+## Recurring security reports
+
+A schedule can make a [security report](/guides/security-report) instead of a task. In **Settings → Recurring**, pick
+**Security report** at the top of the form, then when it runs and what goes in the report:
+
+| Field | |
+|---|---|
+| **Title** | The saved report's title; `{date}` becomes the day it ran. Empty: *Security report {date}*. |
+| **Format** | PDF, HTML or Markdown. |
+| **Period** | How many days back each report covers, 1 to 366. Empty: the time between runs (7 for a weekly one, 1 for a daily one). |
+| **Language** | English or Spanish. |
+| **Minimum severity** | The lowest severity in the report. |
+| **Only this folder** | Findings in that working directory and those under it. |
+| **Only tasks with** | Findings whose task has every one of these [labels](/concepts/tasks#labels): a report per client. |
+
+Each run [saves the report](/guides/security-report#saved-reports) on the board and sends a
+[notification](/guides/notifications) of the kind *A recurring report is ready*, with how many findings are open and
+how many are past their SLA. The schedule's row in the list has a link to download the last one. A report schedule has
+no agent, no working directory of its own and no *skip while open*: every run makes a report, and none of it spends
+anything.
+
+```bash
+npm run board -- schedule add --report --every week --day mon --at 08:00
+npm run board -- schedule add "Customer X {date}" --report --every week --day fri --at 17:00 \
+  --format html --period 7 --min-severity medium -l customer-x --lang es
+```
+
+With the API, `POST /api/schedules` with `"kind": "report"` and a `report` object (`format`, `period_days`,
+`min_severity`, `workdir`, `labels`, `lang`). See the [REST API](/reference/rest-api#recurring-tasks).
+
 ## What it costs
 
 A task in *To do* starts a run like any other, so a schedule spends agent time on its own. The runner's limits still
@@ -89,6 +119,6 @@ bring findings in: a recurring task is for work the agents do, not for syncing.
 
 ## Security
 
-Only you make schedules: from the UI, the REST API or the CLI, never through MCP. An agent that could make recurring
+Only you make schedules, task or report: from the UI, the REST API or the CLI, never through MCP. An agent that could make recurring
 work could make work without end, so no agent tool reaches them. The tasks a schedule makes are ordinary tasks, with
 the same rules as any other.

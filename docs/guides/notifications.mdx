@@ -19,9 +19,10 @@ Turn notifications on in **Settings → Notifications**.
 | **An agent needs you** | An agent (or the board) mentions `@human` in a task's thread: the task is now in **Needs you**. |
 | **A merge waits for your approval** | With pull requests set to **Ask me**, a reviewer asks to merge a task's branch. See [Pull requests](/guides/pull-requests). |
 | **A task is given up on** | A task's last attempt failed and the board moved it to **Blocked**. |
+| **A recurring report is ready** | A [recurring security report](/guides/recurring-tasks#recurring-security-reports) ran: how many findings are open and how many are past their SLA, with a link to download it. Clicking the desktop notification downloads it. A report you save yourself does not notify. |
 | **The daily budget is spent** | The runner did not start a run because today's spend reached the [daily budget](/guides/running-agents), or an engine reached its [daily token limit](/guides/running-agents#daily-token-limits-·-per-engine-·-default-none). |
 
-All four are on by default; uncheck the ones you don't want. They apply to the browser and to the webhook alike.
+All five are on by default; uncheck the ones you don't want. They apply to the browser and to the webhook alike.
 
 To keep a busy thread from turning into a stream of notifications, the same kind for the same task is sent once a
 minute at most. A merge request mentions `@human` too, but you get one notification for it, not two.
