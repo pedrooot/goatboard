@@ -67,6 +67,37 @@ npm run board -- sla reset                    # back to the defaults
 Or `PATCH /api/findings/sla` with `{"critical": 3, "low": null}` (`null` is no SLA) and `DELETE /api/findings/sla` to
 go back to the defaults.
 
+### SLAs by label
+
+A client, a product or a team can have its own SLAs: findings whose task has the [label](/concepts/tasks#labels)
+follow them instead of the board's. `customer-x` can have critical findings at 3 days while every other one stays
+at 7.
+
+In **Settings → Security → SLA by label**, pick a label and fill in the severities it changes. An empty box follows the
+board's SLA (shown in grey), and `-` means no SLA for that severity. The **×** removes the label's SLAs; the label stays
+on its tasks. From the terminal:
+
+```bash
+npm run board -- sla -l customer-x critical=3 high=14   # customer-x's SLAs: the others follow the board's
+npm run board -- sla -l lab info=none                   # no SLA for info findings labelled lab
+npm run board -- sla -l customer-x reset                # remove customer-x's
+npm run board -- sla                                    # the board's, then every label's
+```
+
+Setting a label's SLAs replaces what it had: give every severity you want changed. With the API, `PUT
+/api/findings/sla/labels/customer-x` with `{"critical": 3, "high": 14}`, and `DELETE` on the same path to remove them.
+
+- **Several labels**: a task with two labels that both set a severity's SLA follows the strictest, the fewest days.
+  It has no SLA only if every one of those labels says so.
+- **The board's SLAs** cover the severities a label leaves out, and **Back to the defaults** only resets those: labels
+  keep their own.
+- Up to 50 labels can have their own SLAs.
+
+The overdue count in the *Security* view, `board metrics`, the [security report](/guides/security-report) and the
+[CSV export](/guides/security-findings#export-to-csv) all follow them. A report on one label (`-l customer-x`) shows
+that label's SLA for each severity; a report on everything shows the board's, each row follows its own, and the
+report's notes list the labels whose SLAs it applied.
+
 **Time to fix** runs from the first scan that reported the finding to the moment its task was done. Dismissed findings
 count apart and are never overdue.
 

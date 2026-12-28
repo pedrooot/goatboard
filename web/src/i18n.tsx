@@ -100,6 +100,12 @@ const es = {
   noLabelsYet: "Aún no hay etiquetas",
   unpinLabel: "Quitar de la barra lateral",
   labelActions: (l: string) => `Acciones de la etiqueta ${l}`,
+  slaByLabel: "SLA por etiqueta",
+  slaByLabelHint:
+    "Para los hallazgos cuya tarea lleva la etiqueta, como un cliente. Vacío: el del tablero. «-»: sin SLA. Si una tarea tiene varias, gana la más estricta.",
+  slaAddLabel: "Añadir una etiqueta…",
+  slaLabelInvalid: "Un número entero de días, de 1 a 3650; «-» para no tener SLA, o vacío para seguir el del tablero.",
+  slaRemoveLabel: (l: string) => `Quitar los SLA de ${l}`,
   slaTitle: "SLA por severidad",
   slaHint:
     "Días que un hallazgo puede seguir abierto antes de estar fuera de plazo. Vacío: sin SLA. Lo usan las métricas, la vista Seguridad y el informe.",
@@ -723,6 +729,12 @@ const en: Dict = {
   noLabelsYet: "No labels yet",
   unpinLabel: "Remove from the sidebar",
   labelActions: (l) => `Actions for the label ${l}`,
+  slaByLabel: "SLA by label",
+  slaByLabelHint:
+    'For findings whose task has the label, such as a client. Empty: the board\'s. "-": no SLA. When a task has several, the strictest wins.',
+  slaAddLabel: "Add a label…",
+  slaLabelInvalid: 'A whole number of days, from 1 to 3650; "-" for no SLA, or empty to follow the board\'s.',
+  slaRemoveLabel: (l) => `Remove ${l}'s SLAs`,
   slaTitle: "SLA by severity",
   slaHint: "Days a finding may stay open before it is overdue. Empty: no SLA. Metrics, the Security view and the report use them.",
   slaInvalid: "A whole number of days, from 1 to 3650, or empty for no SLA.",

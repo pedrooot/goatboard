@@ -232,7 +232,7 @@ The API is `GET /api/findings/csv`, with the same filters. See the [REST API](/r
 | `severity`, `kind`, `tool`, `rule`, `cwe`, `location`, `workdir` | What the scanner reported, and where. |
 | `labels` | The task's [labels](/concepts/tasks#labels), separated by spaces. |
 | `first_seen`, `last_seen`, `times_seen` | When scans reported it, as `YYYY-MM-DD HH:MM` in the board's local time, and how many times. |
-| `days_open`, `sla_days`, `due`, `days_overdue` | For open findings: its age, its severity's [SLA](/guides/audit-and-metrics#your-own-slas), the day it is due and how many days late it is. |
+| `days_open`, `sla_days`, `sla_label`, `due`, `days_overdue` | For open findings: its age, its [SLA](/guides/audit-and-metrics#your-own-slas), the label whose [own SLA](/guides/audit-and-metrics#slas-by-label) it follows (empty: the board's), the day it is due and how many days late it is. |
 | `closed_at`, `days_to_fix`, `verified_at` | When its task was done, how long the fix took and when a later scan verified it. |
 | `dismissed_reason`, `dismissed_by` | Why it was dismissed, and by whom. |
 

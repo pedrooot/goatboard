@@ -115,6 +115,7 @@ const HELP = `board — agent task board CLI
   board reports                           saved reports (recurring ones and those saved from the board)
   board reports get <id> [-o file] | rm <id>
   board sla [critical=7 high=30 … | reset] how long a finding may stay open, by severity (none: no SLA)
+  board sla -l <label> [critical=3 … | reset]  a label's own SLAs (a client's): the strictest label wins
   board audit [--since date] [--until date] [--no-tools] > audit.jsonl
                                           the audit log as JSON lines: every board event and agent tool call
   board devin sync [owner/repo]           import Devin Security's findings for the repositories set in Settings
@@ -461,20 +462,36 @@ switch (cmd) {
   }
   case "sla": {
     const sev = ["critical", "high", "medium", "low", "info"];
-    let r: { sla_days: Record<string, number | null>; defaults: Record<string, number | null> };
-    if (args[0] === "reset") r = await api("DELETE", "/api/findings/sla", undefined, as);
+    let r: {
+      sla_days: Record<string, number | null>;
+      defaults: Record<string, number | null>;
+      by_label: Record<string, Record<string, number | null>>;
+    };
+    if ((o.label?.length ?? 0) > 1) die("one label at a time: board sla -l customer-x critical=3");
+    const label = o.label?.[0];
+    const path = label ? `/api/findings/sla/labels/${encodeURIComponent(label)}` : "/api/findings/sla";
+    if (args[0] === "reset") r = await api("DELETE", path, undefined, as);
     else if (args.length) {
       const patch: Record<string, string | null> = {};
       for (const a of args) {
         const [k, v] = a.split("=");
-        if (!k || v === undefined) die("board sla critical=7 high=30 … (a number of days, or none)");
+        if (!k || v === undefined) die("board sla [-l label] critical=7 high=30 … (a number of days, or none)");
         patch[k.toLowerCase()] = v === "none" ? null : v;
       }
-      r = await api("PATCH", "/api/findings/sla", patch, as);
+      // a label's SLAs are set whole: the severities left out follow the board's
+      r = await api(label ? "PUT" : "PATCH", path, patch, as);
     } else r = await api("GET", "/api/findings/sla");
+    const days = (d: number | null) => (d == null ? "none" : `${d} days`);
     for (const s of sev)
+      console.log(`${pad(s, 10)}${pad(days(r.sla_days[s]), 12)}${r.sla_days[s] === r.defaults[s] ? "" : `(default ${r.defaults[s] ?? "none"})`}`);
+    const own = Object.entries(r.by_label ?? {});
+    if (own.length) console.log("\nby label (the strictest wins; other severities follow the above):");
+    for (const [l, d] of own)
       console.log(
-        `${pad(s, 10)}${pad(r.sla_days[s] == null ? "none" : `${r.sla_days[s]} days`, 12)}${r.sla_days[s] === r.defaults[s] ? "" : `(default ${r.defaults[s] ?? "none"})`}`,
+        `  ${pad(l, 20)}${sev
+          .filter((s) => s in d)
+          .map((s) => `${s} ${days(d[s])}`)
+          .join(", ")}`,
       );
     break;
   }

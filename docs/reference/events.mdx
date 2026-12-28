@@ -58,7 +58,7 @@ An event looks like this:
 | `run.ended` | A run ended. | The run, with its status and cost. |
 | `run.output` | A run printed something. **Live only, never stored.** | `run_id`, `task_id`, `kind` and `text`, as in a run's log. |
 | `agent.updated` | An agent started or finished working, or was created, edited or deleted. | `status`, or `name` for editor changes. |
-| `settings.updated` | The runner's or the notifications' settings, the SLAs (`sla_days`) or the labels pinned in the sidebar (`label_views`) changed. | `key` and `value`. For `notifications`, the webhook only by its host, never its URL. |
+| `settings.updated` | The runner's or the notifications' settings, the SLAs (`sla_days`, and `sla_by_label` for labels' own) or the labels pinned in the sidebar (`label_views`) changed. | `key` and `value`. For `notifications`, the webhook only by its host, never its URL. |
 | `runner.budget_reached` | The runner did not start work because of the daily budget. At most once every 10 minutes. | `spent` and `budget`. |
 | `runner.token_limit_reached` | The runner did not start a run on an engine because of its daily token limit. At most once every 10 minutes per engine. | `engine`, `used` and `limit`. |
 | `notification` | Something needs the person: see [Notifications](/guides/notifications). **Live only, never stored.** | `kind` (`needs_you`, `merge_approval`, `blocked`, `budget` or `test`), `task_id`, `title`, `actor`, `text`, `url` and `created_at`; `spent` and `budget` for `budget`, or `engine`, `used` and `limit` for a token limit. |

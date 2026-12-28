@@ -833,8 +833,13 @@ export function listFindings(filter: { state?: string; severity?: string } = {})
        ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, f.id`,
     )
     .all() as unknown as (board.Finding & { title: string; status: string; workdir: string | null })[];
+  // each finding's task labels, in one query: per-label SLAs and filters need them
+  const labels = new Map<number, string[]>();
+  for (const l of board.db.prepare("SELECT task_id, label FROM task_labels ORDER BY label").all() as { task_id: number; label: string }[])
+    labels.set(l.task_id, [...(labels.get(l.task_id) ?? []), l.label]);
   const withState = rows.map((r) => ({
     ...r,
+    labels: labels.get(r.task_id) ?? [],
     state: r.dismissed_reason ? "dismissed" : r.status === "done" ? (r.verified_at ? "verified" : "fixed") : "open",
   }));
   const states = filter.state?.split(",");
@@ -911,17 +916,81 @@ export function resetSlaDays() {
   return getSlaDays();
 }
 
+/** SLAs for findings whose task has a label: a client, a product. Only the severities given; the rest follow the board's. */
+export type LabelSla = Partial<Record<Severity, number | null>>;
+export const MAX_LABEL_SLAS = 50;
+
+export const getLabelSlas = (): Record<string, LabelSla> => board.getSetting<Record<string, LabelSla>>("sla_by_label", {});
+
+/**
+ * Sets a label's SLAs, replacing what it had: `{ critical: 3, info: null }`. A severity left out (or "default") follows
+ * the board's SLA; null (or "none") is no SLA. An empty object removes the label's. Returns every label's.
+ */
+export function setLabelSla(label: unknown, days: unknown): Record<string, LabelSla> {
+  const [name] = board.normalizeLabels([String(label ?? "")], 1, "for an SLA");
+  if (!name) throw new board.BoardError("which label?");
+  if (!days || typeof days !== "object" || Array.isArray(days)) throw new board.BoardError("expected an object of severity: days");
+  const next: LabelSla = {};
+  for (const [k, v] of Object.entries(days as Record<string, unknown>)) {
+    if (!SEVERITIES.includes(k as Severity)) throw new board.BoardError(`unknown severity ${k}, expected ${SEVERITIES.join(", ")}`);
+    if (v === undefined || v === "" || v === "default") continue;
+    if (v === null || v === "none") next[k as Severity] = null;
+    else {
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_SLA_DAYS)
+        throw new board.BoardError(`${k}: a whole number of days from 1 to ${MAX_SLA_DAYS}, null for no SLA, or left out`);
+      next[k as Severity] = n;
+    }
+  }
+  const all = { ...getLabelSlas() };
+  delete all[name];
+  if (Object.keys(next).length) {
+    if (Object.keys(all).length >= MAX_LABEL_SLAS) throw new board.BoardError(`at most ${MAX_LABEL_SLAS} labels have their own SLAs`);
+    all[name] = Object.fromEntries(SEVERITIES.filter((s) => s in next).map((s) => [s, next[s]])) as LabelSla;
+  }
+  // kept in alphabetical order, so a label does not move when it changes
+  const sorted = Object.fromEntries(
+    Object.keys(all)
+      .sort()
+      .map((l) => [l, all[l]]),
+  );
+  board.setSetting("sla_by_label", sorted);
+  return sorted;
+}
+
+/**
+ * The SLA of a finding: its severity's, unless one of its task's labels has its own for that severity. With several
+ * such labels, the strictest wins (the fewest days; "no SLA" only if every one of them says so). `label` is the one
+ * that set it, or null for the board's.
+ */
+export function slaResolver() {
+  const base = getSlaDays();
+  const byLabel = getLabelSlas();
+  return (severity: string, labels: readonly string[] = []): { days: number | null; label: string | null } => {
+    const sev = severity as Severity;
+    let best: { days: number | null; label: string | null } | null = null;
+    for (const l of labels) {
+      const o = byLabel[l];
+      if (!o || !(sev in o)) continue;
+      const d = o[sev] ?? null;
+      if (!best || (d != null && (best.days == null || d < best.days))) best = { days: d, label: l };
+    }
+    return best ?? { days: base[sev] ?? null, label: null };
+  };
+}
+
 /** Where the board stands on security findings: what is open, how fast fixes come, what is overdue. Dismissed ones count apart. */
 export function findingMetrics(now = Date.now()) {
   const all = listFindings();
   const sla_days = getSlaDays();
+  const slaOf = slaResolver();
   const by = <T>(f: (s: Severity) => T) => Object.fromEntries(SEVERITIES.map((s) => [s, f(s)])) as Record<Severity, T>;
   const open = all.filter((f) => f.state === "open");
   const closed = all.filter((f) => (f.state === "fixed" || f.state === "verified") && f.closed_at);
   const days = (ms: number) => Math.round((ms / DAY) * 10) / 10;
   const mean = (xs: number[]) => (xs.length ? days(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
   const overdue = open.filter((f) => {
-    const sla = sla_days[f.severity as Severity];
+    const sla = slaOf(f.severity, f.labels).days;
     return sla != null && now - f.first_seen > sla * DAY;
   });
   const oldest = open.reduce<(typeof open)[number] | null>((o, f) => (!o || f.first_seen < o.first_seen ? f : o), null);
@@ -935,6 +1004,7 @@ export function findingMetrics(now = Date.now()) {
     mean_days_to_fix: mean(closed.map((f) => (f.closed_at as number) - f.first_seen)),
     mean_days_to_fix_by_severity: by((s) => mean(closed.filter((f) => f.severity === s).map((f) => (f.closed_at as number) - f.first_seen))),
     sla_days,
+    sla_by_label: getLabelSlas(),
     overdue: overdue.map((f) => ({ task_id: f.task_id, severity: f.severity, title: f.title, days_open: days(now - f.first_seen) })),
     oldest_open: oldest
       ? { task_id: oldest.task_id, severity: oldest.severity, title: oldest.title, days_open: days(now - oldest.first_seen) }

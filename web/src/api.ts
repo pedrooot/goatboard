@@ -395,9 +395,12 @@ export interface SavedReport {
   summary: { open_total: number; overdue: number; fixed: number; verified: number; dismissed: number };
   created_at: number;
 }
+export type LabelSla = Partial<Record<Severity, number | null>>;
 export interface SlaState {
   sla_days: Record<Severity, number | null>;
   defaults: Record<Severity, number | null>;
+  /** labels with their own SLAs: only the severities they set */
+  by_label: Record<string, LabelSla>;
 }
 
 export interface Schedule {
@@ -465,6 +468,8 @@ export const api = {
   sla: () => req<SlaState>("GET", "/api/findings/sla"),
   setSla: (p: Partial<Record<Severity, number | null>>) => req<SlaState>("PATCH", "/api/findings/sla", p),
   resetSla: () => req<SlaState>("DELETE", "/api/findings/sla"),
+  /** a label's SLAs, whole: severities left out follow the board's; {} removes them */
+  setLabelSla: (label: string, days: LabelSla) => req<SlaState>("PUT", `/api/findings/sla/labels/${encodeURIComponent(label)}`, days),
   reports: () => req<SavedReport[]>("GET", "/api/reports"),
   saveReport: (q: { format: ReportFormat; since: string; until: string; min_severity: Severity; lang: string }) =>
     req<SavedReport>("POST", "/api/reports", q),

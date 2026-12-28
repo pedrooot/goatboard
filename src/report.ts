@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import * as board from "./db.ts";
-import { getSlaDays, listFindings, SEVERITIES, type Severity } from "./findings.ts";
+import { getLabelSlas, type LabelSla, listFindings, SEVERITIES, type Severity, slaResolver } from "./findings.ts";
 import { HOME } from "./paths.ts";
 import { hex, INK, MUTED, type Para, PdfDoc, type Rgb } from "./pdf.ts";
 
@@ -48,6 +48,8 @@ export interface OpenRow {
   first_seen: number;
   days_open: number;
   sla_days: number | null;
+  /** the label whose own SLA this finding follows, or null for the board's */
+  sla_label: string | null;
   /** days past the SLA, when it is overdue */
   overdue_days: number | null;
 }
@@ -79,8 +81,10 @@ export interface Report {
   until: number;
   lang: Lang;
   scope: { workdir: string | null; min_severity: Severity | null; labels: string[] };
-  /** the SLAs the report was made with, in days (null: none) */
+  /** the SLAs the report was made with, in days (null: none): the board's, or its labels' for a report on labels */
   sla_days: Record<Severity, number | null>;
+  /** the labels whose own SLAs some open finding in the report follows */
+  sla_by_label: Record<string, LabelSla>;
   summary: {
     open: Record<Severity, number>;
     open_total: number;
@@ -131,7 +135,10 @@ export function parseOptions(q: Record<string, string | undefined>): ReportOptio
 export function buildReport(o: ReportOptions = {}, now = Date.now()): Report {
   const until = o.until ?? now;
   const since = o.since ?? until - 30 * DAY;
-  const slaDays = getSlaDays();
+  const slaOf = slaResolver();
+  // the SLA of each severity for the report's scope: a report on a client's label has that client's
+  const slaDays = Object.fromEntries(SEVERITIES.map((s) => [s, slaOf(s, o.labels ?? []).days])) as Record<Severity, number | null>;
+  const usedLabels = new Set<string>();
   const labelled = o.labels?.length ? new Set(board.listTasks({ label: o.labels.join(",") }).map((t) => t.id)) : null;
   const under = (w: string | null) => {
     if (!o.workdir) return true;
@@ -147,7 +154,8 @@ export function buildReport(o: ReportOptions = {}, now = Date.now()): Report {
   const open: OpenRow[] = all
     .filter((f) => f.state === "open")
     .map((f) => {
-      const sla = slaDays[f.severity as Severity];
+      const { days: sla, label: slaLabel } = slaOf(f.severity, f.labels);
+      if (slaLabel) usedLabels.add(slaLabel);
       const age = now - f.first_seen;
       return {
         task_id: f.task_id,
@@ -161,6 +169,7 @@ export function buildReport(o: ReportOptions = {}, now = Date.now()): Report {
         first_seen: f.first_seen,
         days_open: days(age),
         sla_days: sla,
+        sla_label: slaLabel,
         overdue_days: sla != null && age > sla * DAY ? days(age - sla * DAY) : null,
       };
     })
@@ -201,6 +210,7 @@ export function buildReport(o: ReportOptions = {}, now = Date.now()): Report {
     lang: o.lang ?? "en",
     scope: { workdir: o.workdir ?? null, min_severity: o.min_severity ?? null, labels: o.labels ?? [] },
     sla_days: slaDays,
+    sla_by_label: Object.fromEntries([...usedLabels].sort().map((l) => [l, getLabelSlas()[l]])),
     summary: {
       open: Object.fromEntries(SEVERITIES.map((s) => [s, open.filter((f) => f.severity === s).length])) as Record<Severity, number>,
       open_total: open.length,
@@ -264,8 +274,8 @@ const WORDS = {
     reason: "Reason",
     by: "By",
     none: "None.",
-    notes: (sla: string) =>
-      `Open findings are as of the moment the report was made. A finding is fixed when its task is done, and verified when a later scan no longer reports it. SLAs in days: ${sla}.`,
+    notes: (sla: string, byLabel: string) =>
+      `Open findings are as of the moment the report was made. A finding is fixed when its task is done, and verified when a later scan no longer reports it. SLAs in days: ${sla}.${byLabel ? ` Findings with these labels follow their own: ${byLabel}.` : ""}`,
     openN: (n: number) => (n === 1 ? "1 open finding" : `${n} open findings`),
     noneOpen: "No open findings.",
     lateTail: (n: number) => `, ${n} past ${n === 1 ? "its" : "their"} SLA.`,
@@ -336,8 +346,8 @@ const WORDS = {
     reason: "Motivo",
     by: "Por",
     none: "Ninguno.",
-    notes: (sla: string) =>
-      `Los hallazgos abiertos son los del momento en que se generó el informe. Un hallazgo está arreglado cuando su tarea está hecha, y verificado cuando un escaneo posterior ya no lo detecta. SLA en días: ${sla}.`,
+    notes: (sla: string, byLabel: string) =>
+      `Los hallazgos abiertos son los del momento en que se generó el informe. Un hallazgo está arreglado cuando su tarea está hecha, y verificado cuando un escaneo posterior ya no lo detecta. SLA en días: ${sla}.${byLabel ? ` Los hallazgos con estas etiquetas siguen los suyos: ${byLabel}.` : ""}`,
     openN: (n: number) => (n === 1 ? "1 hallazgo abierto" : `${n} hallazgos abiertos`),
     noneOpen: "Ningún hallazgo abierto.",
     lateTail: (n: number) => `, ${n} fuera de SLA.`,
@@ -380,7 +390,12 @@ const fmt = (n: number | null) => (n == null ? "—" : String(n));
 /** How to read the report, with the SLAs it was made with. */
 function notes(r: Report) {
   const w = WORDS[r.lang];
-  return w.notes(SEVERITIES.map((s) => `${w.sev[s].toLowerCase()} ${r.sla_days[s] ?? w.noSla}`).join(", "));
+  const list = (d: LabelSla) =>
+    SEVERITIES.filter((s) => s in d)
+      .map((s) => `${w.sev[s].toLowerCase()} ${d[s] ?? w.noSla}`)
+      .join(", ");
+  const own = Object.entries(r.sla_by_label ?? {}).map(([l, d]) => `${l}: ${list(d)}`);
+  return w.notes(list(r.sla_days), own.join("; "));
 }
 
 /** The lines that say what the report covers. */

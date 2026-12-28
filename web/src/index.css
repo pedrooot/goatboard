@@ -3312,3 +3312,39 @@ code {
   color: var(--muted);
   margin-right: 2px;
 }
+
+/* SLAs by label */
+.sla-labels {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.sla-label-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.4fr) repeat(5, minmax(56px, 1fr)) 24px;
+  gap: 6px;
+  align-items: center;
+}
+.sla-label-row input {
+  width: 100%;
+  text-align: right;
+}
+.sla-label-row .label-chip {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sla-label-row.head .pill.sev {
+  justify-self: stretch;
+  text-align: center;
+  font-size: 11px;
+}
+.sla-label-add select {
+  max-width: 240px;
+}
+/* an empty box follows the board's SLA: shown, but plainly not set here */
+.sla-label-row input::placeholder {
+  color: var(--muted);
+  opacity: 0.55;
+}

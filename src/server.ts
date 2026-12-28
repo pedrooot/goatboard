@@ -267,9 +267,26 @@ app.get("/api/findings/csv", (c) => {
   });
 });
 // how long a finding may stay open, by severity (findings.ts): the person's call, never an agent's
-app.get("/api/findings/sla", (c) => c.json({ sla_days: findings.getSlaDays(), defaults: findings.DEFAULT_SLA_DAYS }));
-app.patch("/api/findings/sla", async (c) => c.json({ sla_days: findings.setSlaDays(await c.req.json()), defaults: findings.DEFAULT_SLA_DAYS }));
-app.delete("/api/findings/sla", (c) => c.json({ sla_days: findings.resetSlaDays(), defaults: findings.DEFAULT_SLA_DAYS }));
+const slaState = () => ({ sla_days: findings.getSlaDays(), defaults: findings.DEFAULT_SLA_DAYS, by_label: findings.getLabelSlas() });
+app.get("/api/findings/sla", (c) => c.json(slaState()));
+app.patch("/api/findings/sla", async (c) => {
+  findings.setSlaDays(await c.req.json());
+  return c.json(slaState());
+});
+// the board's SLAs only: a label's own stay
+app.delete("/api/findings/sla", (c) => {
+  findings.resetSlaDays();
+  return c.json(slaState());
+});
+// a label's own SLAs (a client's, a product's): the given severities replace what it had; {} removes them
+app.put("/api/findings/sla/labels/:label", async (c) => {
+  findings.setLabelSla(c.req.param("label"), await c.req.json());
+  return c.json(slaState());
+});
+app.delete("/api/findings/sla/labels/:label", (c) => {
+  findings.setLabelSla(c.req.param("label"), {});
+  return c.json(slaState());
+});
 // saved reports (report.ts): made by a recurring report, or here on request
 app.get("/api/reports", (c) => c.json(report.listReports()));
 app.post("/api/reports", async (c) => {

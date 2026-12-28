@@ -71,6 +71,7 @@ Where to use them:
 | The CLI | `board add -l frontend -l customer-x`, `board ls -l frontend`, `board edit 12 -l debt` (adds), `board edit 12 --labels a,b` (replaces; `""` clears), `board labels`, `board labels pin frontend`. |
 | Imports | `board import scan.sarif -l customer-x` labels every task the scan makes, and adds the labels to the findings already on the board. See [Security findings](/guides/security-findings#labels). |
 | The API | `labels` on tasks, `GET /api/tasks?label=a,b`, `GET /api/labels`, `GET` and `PUT /api/label-views` (the pinned ones). See the [REST API](/reference/rest-api#labels). |
+| SLAs | A label can have its own SLAs for security findings: a client's critical findings due in 3 days. See [SLAs by label](/guides/audit-and-metrics#slas-by-label). |
 | The security report | `--label` keeps the findings whose task has those labels: a report for one client, once or [every week](/guides/recurring-tasks#recurring-security-reports). See [Security report](/guides/security-report). |
 
 Filtering by several labels (`-l a -l b`, `?label=a,b`) keeps the tasks that have **all** of them.

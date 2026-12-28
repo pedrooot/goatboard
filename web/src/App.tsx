@@ -21,6 +21,7 @@ import {
   type GithubSource,
   type ImportResult,
   type InboxItem,
+  type LabelSla,
   type LogLine,
   NOTIFY_KINDS,
   type NotifySettings,
@@ -1490,6 +1491,115 @@ function SlaSettings({ guard }: { guard: Guard }) {
           </>
         )}
       </div>
+      <LabelSlas sla={sla} setSla={setSla} guard={guard} />
+    </div>
+  );
+}
+
+/** Labels with their own SLAs (a client's): empty follows the board's, "-" is no SLA. */
+function LabelSlas({ sla, setSla, guard }: { sla: SlaState; setSla: (s: SlaState) => void; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [inUse, setInUse] = useState<string[]>([]);
+  const [adding, setAdding] = useState<string[]>([]);
+  const [bad, setBad] = useState<string | null>(null);
+  useEffect(() => {
+    api.labels().then(
+      (ls) => setInUse(ls.map((l) => l.label)),
+      () => {},
+    );
+  }, []);
+  // alphabetical, so a row does not move when it is saved; the ones being added last
+  const rows = [...Object.keys(sla.by_label).sort(), ...adding.filter((l) => !(l in sla.by_label))];
+  const free = inUse.filter((l) => !rows.includes(l));
+  const parse = (raw: string): number | null | undefined | false => {
+    const v = raw.trim().toLowerCase();
+    if (v === "") return undefined;
+    if (v === "-" || v === "none" || v === "—") return null;
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 1 && n <= 3650 ? n : false;
+  };
+  const save = (label: string, s: Severity, input: HTMLInputElement) => {
+    const v = parse(input.value);
+    if (v === false) {
+      setBad(`${label}/${s}`);
+      return;
+    }
+    setBad(null);
+    const before = sla.by_label[label] ?? {};
+    if ((s in before ? before[s] : undefined) === v) return;
+    const next: LabelSla = { ...before };
+    if (v === undefined) delete next[s];
+    else next[s] = v;
+    guard(
+      api.setLabelSla(label, next).then((r) => {
+        setSla(r);
+        if (label in r.by_label) setAdding((a) => a.filter((x) => x !== label));
+      }),
+    );
+  };
+  return (
+    <div className="set-row stack sla-labels">
+      <span>{L.slaByLabel}</span>
+      {rows.length > 0 && (
+        <div className="sla-label-row head" aria-hidden>
+          <span />
+          {SEVERITIES.map((s) => (
+            <span key={s} className={`pill sev ${s}`}>
+              {L.severity[s]}
+            </span>
+          ))}
+          <span />
+        </div>
+      )}
+      {rows.map((label) => {
+        const own = sla.by_label[label] ?? {};
+        return (
+          <div className="sla-label-row" key={label}>
+            <span className="label-chip">{label}</span>
+            {SEVERITIES.map((s) => (
+              <input
+                key={`${s}-${s in own ? own[s] : ""}`}
+                type="text"
+                inputMode="numeric"
+                className={`sev-${s}`}
+                placeholder={String(sla.sla_days[s] ?? "—")}
+                defaultValue={s in own ? (own[s] ?? "-") : ""}
+                aria-label={`${label}, ${L.severity[s]}: ${L.slaDaysUnit}`}
+                title={L.severity[s]}
+                aria-invalid={bad === `${label}/${s}`}
+                onBlur={(ev) => save(label, s, ev.currentTarget)}
+                onKeyDown={(ev) => ev.key === "Enter" && ev.currentTarget.blur()}
+              />
+            ))}
+            <button
+              type="button"
+              className="icon-btn tiny"
+              aria-label={L.slaRemoveLabel(label)}
+              title={L.slaRemoveLabel(label)}
+              onClick={() =>
+                label in sla.by_label ? guard(api.setLabelSla(label, {}).then(setSla)) : setAdding((a) => a.filter((x) => x !== label))
+              }
+            >
+              {Icon.close}
+            </button>
+          </div>
+        );
+      })}
+      {free.length > 0 ? (
+        <div className="sla-label-add">
+          <select value="" aria-label={L.slaAddLabel} onChange={(e) => e.target.value && setAdding((a) => [...a, e.target.value])}>
+            <option value="">{L.slaAddLabel}</option>
+            {free.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        !inUse.length && <span className="muted">{L.noLabelsYet}</span>
+      )}
+      <span className="set-hint">{bad ? L.slaLabelInvalid : L.slaByLabelHint}</span>
     </div>
   );
 }

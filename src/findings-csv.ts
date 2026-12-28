@@ -7,7 +7,7 @@
  * Excel reads accents right, and lines end in CRLF.
  */
 import * as board from "./db.ts";
-import { getSlaDays, listFindings, SEVERITIES, type Severity } from "./findings.ts";
+import { listFindings, SEVERITIES, type Severity, slaResolver } from "./findings.ts";
 import { parseOptions, type ReportOptions } from "./report.ts";
 
 const DAY = 86_400_000;
@@ -35,6 +35,7 @@ export const CSV_COLUMNS = [
   "times_seen",
   "days_open",
   "sla_days",
+  "sla_label",
   "due",
   "days_overdue",
   "closed_at",
@@ -93,7 +94,7 @@ const days = (ms: number) => Math.max(0, Math.floor(ms / DAY));
 /** The findings that pass the options, as CSV, most severe first. */
 export function findingsCsv(o: CsvOptions = {}, now = Date.now()): { body: string; filename: string; count: number } {
   const delimiter = o.delimiter ?? ",";
-  const sla = getSlaDays();
+  const slaOf = slaResolver();
   const labelled = o.labels?.length ? new Set(board.listTasks({ label: o.labels.join(",") }).map((t) => t.id)) : null;
   const base = o.workdir?.replace(/\/+$/, "");
   const under = (w: string | null) => !base || (w != null && (w === base || w.startsWith(`${base}/`)));
@@ -104,11 +105,10 @@ export function findingsCsv(o: CsvOptions = {}, now = Date.now()): { body: strin
       (!labelled || labelled.has(f.task_id)) &&
       (!o.states || o.states.includes(f.state)),
   );
-  const labels = new Map(board.listTasks().map((t) => [t.id, t.labels]));
   const lines = [CSV_COLUMNS.join(delimiter)];
   for (const f of rows) {
     const open = f.state === "open";
-    const limit = sla[f.severity as Severity] ?? null;
+    const { days: limit, label: slaLabel } = slaOf(f.severity, f.labels);
     const age = now - f.first_seen;
     const due = open && limit != null ? f.first_seen + limit * DAY : null;
     const closed = open ? null : f.closed_at;
@@ -124,12 +124,13 @@ export function findingsCsv(o: CsvOptions = {}, now = Date.now()): { body: strin
       f.cwe,
       f.location,
       f.workdir,
-      (labels.get(f.task_id) ?? []).join(" "),
+      f.labels.join(" "),
       csvTime(f.first_seen),
       csvTime(f.last_seen),
       f.seen_count,
       open ? days(age) : null,
       limit,
+      slaLabel,
       due == null ? null : csvTime(due).slice(0, 10),
       due != null && now > due ? days(now - due) : null,
       csvTime(closed),
