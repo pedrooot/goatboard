@@ -1,6 +1,7 @@
 /**
- * A small PDF writer, with no dependencies: A4 pages of text, headings, rules and tables, in the standard Helvetica
- * fonts every PDF reader has (so nothing is embedded). Enough for the board's reports, and nothing more.
+ * A small PDF writer, with no dependencies: A4 pages of text, rules, bars and tables, in the standard fonts every PDF
+ * reader has (Helvetica in its regular, bold and oblique styles, and Courier), so nothing is embedded. Enough for the
+ * board's reports, and nothing more.
  *
  * Text is encoded as WinAnsi (Latin-1 plus curly quotes, dashes, the euro sign…): Spanish and most Western European
  * text comes out as written; anything else becomes "?". Every string goes into the file escaped, so the file is plain
@@ -76,37 +77,50 @@ export function winAnsi(s: string): number[] {
   return out;
 }
 
+export type Font = "regular" | "bold" | "italic" | "mono";
+const FONTS: [Font, string, string][] = [
+  ["regular", "F1", "Helvetica"],
+  ["bold", "F2", "Helvetica-Bold"],
+  ["italic", "F3", "Helvetica-Oblique"],
+  ["mono", "F4", "Courier"],
+];
+const FONT_ID = Object.fromEntries(FONTS.map(([f, id]) => [f, id])) as Record<Font, string>;
+const fontOf = (f: Font | boolean | undefined): Font => (f === true ? "bold" : !f ? "regular" : f);
+
 // the letter an accented Latin-1 letter is built on, for its width
 const baseOf = (b: number) => String.fromCharCode(b).normalize("NFD").charCodeAt(0);
 
-/** The width of a string, in points, at a font size. */
-export function textWidth(s: string, size: number, bold = false) {
-  const w = bold ? HELV_BOLD : HELV;
+/** The width of a string, in points, at a font size, with `tracking` points added after each character. */
+export function textWidth(s: string, size: number, font: Font | boolean = false, tracking = 0) {
+  const f = fontOf(font);
+  const bytes = winAnsi(s);
+  if (f === "mono") return (bytes.length * 600 * size) / 1000 + tracking * bytes.length;
+  const w = f === "bold" ? HELV_BOLD : HELV;
   let total = 0;
-  for (const b of winAnsi(s)) {
+  for (const b of bytes) {
     const k = b >= 32 && b <= 126 ? b : b >= 0xc0 ? baseOf(b) : 0;
     total += k >= 32 && k <= 126 ? w[k - 32] : 556;
   }
-  return (total * size) / 1000;
+  return (total * size) / 1000 + tracking * bytes.length;
 }
 
 /** Splits text into lines no wider than `width`, at spaces when it can, inside a word when it must. */
-export function wrap(text: string, width: number, size: number, bold = false): string[] {
+export function wrap(text: string, width: number, size: number, font: Font | boolean = false): string[] {
   const lines: string[] = [];
   for (const para of text.split(/\r?\n/)) {
     let line = "";
     for (const word of para.split(/ +/)) {
       const cand = line ? `${line} ${word}` : word;
-      if (textWidth(cand, size, bold) <= width) {
+      if (textWidth(cand, size, font) <= width) {
         line = cand;
         continue;
       }
       if (line) lines.push(line);
       // a word wider than the line is cut
       let w = word;
-      while (textWidth(w, size, bold) > width && w.length > 1) {
+      while (textWidth(w, size, font) > width && w.length > 1) {
         let n = w.length - 1;
-        while (n > 1 && textWidth(w.slice(0, n), size, bold) > width) n--;
+        while (n > 1 && textWidth(w.slice(0, n), size, font) > width) n--;
         // a path or a URL reads better cut after a / (or : . -) than in the middle of a name
         const soft = Math.max(...[..."/:.-"].map((c) => w.lastIndexOf(c, n - 1)));
         if (soft >= n / 2) n = soft + 1;
@@ -134,35 +148,55 @@ function literal(s: string) {
 const num = (n: number) => (Math.round(n * 100) / 100).toString();
 const color = (c: Rgb) => c.map((v) => num(v)).join(" ");
 
+/** Colors from hex, for palettes written the way designers write them. */
+export const hex = (h: string): Rgb => [0, 2, 4].map((i) => Number.parseInt(h.replace("#", "").slice(i, i + 2), 16) / 255) as Rgb;
+
+export const INK = hex("#15171c");
+export const MUTED = hex("#6b7080");
+export const FAINT = hex("#e7e9ee");
+export const WASH = hex("#f5f6f8");
+
+/** A paragraph in a table cell. */
+export interface Para {
+  text: string;
+  font?: Font;
+  size?: number;
+  color?: Rgb;
+}
+export type Cell = string | Para[];
+
 export interface Column {
   title: string;
   /** a share of the table's width */
   width: number;
   align?: "left" | "right";
-  /** cells drawn as a colored pill with white text */
-  pill?: (cell: string) => Rgb | null;
-  /** a smaller, gray font */
-  muted?: boolean;
+  font?: Font;
+  size?: number;
+  color?: Rgb;
+  /** the cell as a small uppercase label, in this color */
+  tag?: (cell: string) => Rgb | null;
+  /** the cell as a pill: text on a colored background */
+  pill?: (cell: string) => { bg: Rgb; fg: Rgb } | null;
 }
 
 export const A4 = { width: 595.28, height: 841.89 };
-const MARGIN = 48;
-const INK: Rgb = [0.11, 0.11, 0.13];
-const MUTED: Rgb = [0.42, 0.43, 0.47];
-const LINE: Rgb = [0.86, 0.87, 0.89];
-const HEAD_BG: Rgb = [0.95, 0.95, 0.96];
+const MX = 50;
+const TOP = 52;
+const BOTTOM = 58;
 
 /** A document being written: call its methods top to bottom, then bytes(). */
 export class PdfDoc {
   private pages: string[][] = [];
   private y = 0;
-  readonly width = A4.width - 2 * MARGIN;
-
+  readonly width = A4.width - 2 * MX;
   private title: string;
+  private header: [string, string];
   private footer: string;
 
-  constructor(title: string, footer: string) {
+  /** `header` runs along the top of every page but the first; `footer` along the bottom of every page. */
+  constructor(title: string, header: [string, string], footer: string) {
     this.title = title;
+    this.header = header;
     this.footer = footer;
     this.newPage();
   }
@@ -173,157 +207,289 @@ export class PdfDoc {
 
   private newPage() {
     this.pages.push([]);
-    this.y = A4.height - MARGIN;
+    this.y = A4.height - TOP - (this.pages.length > 1 ? 22 : 0);
   }
 
   /** Starts a new page unless `h` points still fit on this one. */
   ensure(h: number) {
-    if (this.y - h < MARGIN + 18) this.newPage();
-  }
-
-  private textAt(x: number, y: number, s: string, size: number, bold: boolean, c: Rgb) {
-    this.ops.push(`BT ${color(c)} rg /${bold ? "F2" : "F1"} ${num(size)} Tf ${num(x)} ${num(y)} Td ${literal(s)} Tj ET`);
-  }
-
-  private rect(x: number, y: number, w: number, h: number, c: Rgb) {
-    this.ops.push(`${color(c)} rg ${num(x)} ${num(y)} ${num(w)} ${num(h)} re f`);
-  }
-
-  /** A horizontal rule across the page. */
-  rule(c: Rgb = LINE) {
-    this.ensure(8);
-    this.ops.push(`${color(c)} RG 0.6 w ${num(MARGIN)} ${num(this.y)} m ${num(MARGIN + this.width)} ${num(this.y)} l S`);
-    this.y -= 8;
+    if (this.y - h < BOTTOM) this.newPage();
   }
 
   space(h: number) {
     this.y -= h;
   }
 
-  /** A paragraph, wrapped to the page. */
-  text(s: string, opts: { size?: number; bold?: boolean; color?: Rgb; indent?: number } = {}) {
-    const size = opts.size ?? 10;
-    const lead = size * 1.4;
-    const x = MARGIN + (opts.indent ?? 0);
-    for (const line of wrap(s, this.width - (opts.indent ?? 0), size, opts.bold)) {
+  private textAt(ops: string[], x: number, y: number, s: string, size: number, font: Font, c: Rgb, tracking = 0) {
+    ops.push(`BT ${color(c)} rg /${FONT_ID[font]} ${num(size)} Tf ${num(tracking)} Tc ${num(x)} ${num(y)} Td ${literal(s)} Tj ET`);
+  }
+
+  private rect(x: number, y: number, w: number, h: number, c: Rgb) {
+    this.ops.push(`${color(c)} rg ${num(x)} ${num(y)} ${num(w)} ${num(h)} re f`);
+  }
+
+  private line(x1: number, y1: number, x2: number, y2: number, c: Rgb, w: number, ops = this.ops) {
+    ops.push(`${color(c)} RG ${num(w)} w ${num(x1)} ${num(y1)} m ${num(x2)} ${num(y2)} l S`);
+  }
+
+  private roundRect(x: number, y: number, w: number, h: number, r: number, c: Rgb) {
+    const q = Math.min(r, h / 2, w / 2);
+    const k = 0.5523 * q;
+    const p = (...v: number[]) => v.map(num).join(" ");
+    this.ops.push(
+      `${color(c)} rg ${p(x + q, y)} m ${p(x + w - q, y)} l ${p(x + w - q + k, y, x + w, y + q - k, x + w, y + q)} c ` +
+        `${p(x + w, y + h - q)} l ${p(x + w, y + h - q + k, x + w - q + k, y + h, x + w - q, y + h)} c ` +
+        `${p(x + q, y + h)} l ${p(x + q - k, y + h, x, y + h - q + k, x, y + h - q)} c ` +
+        `${p(x, y + q)} l ${p(x, y + q - k, x + q - k, y, x + q, y)} c f`,
+    );
+  }
+
+  /** Text that may wrap, each line `lead` below the last. */
+  text(s: string, o: { size?: number; font?: Font; color?: Rgb; indent?: number; lead?: number; tracking?: number } = {}) {
+    const size = o.size ?? 10;
+    const lead = o.lead ?? size * 1.42;
+    const font = o.font ?? "regular";
+    const x = MX + (o.indent ?? 0);
+    for (const line of wrap(s, this.width - (o.indent ?? 0), size, font)) {
       this.ensure(lead);
       this.y -= lead;
-      this.textAt(x, this.y + size * 0.3, line, size, !!opts.bold, opts.color ?? INK);
+      this.textAt(this.ops, x, this.y + (lead - size) / 2 + size * 0.22, line, size, font, o.color ?? INK, o.tracking);
     }
   }
 
-  heading(s: string, size = 14) {
-    this.ensure(size * 3);
-    this.space(size * 0.6);
-    this.text(s, { size, bold: true });
-    this.space(4);
+  /** A small uppercase label with wide letter spacing. */
+  label(s: string, c: Rgb = MUTED, size = 7) {
+    this.text(s.toUpperCase(), { size, font: "bold", color: c, tracking: size * 0.14 });
   }
 
-  /** Label and value pairs, in a grid of `cols` columns: the summary figures. */
-  figures(items: { label: string; value: string; color?: Rgb }[], cols = 4) {
-    const cw = this.width / cols;
-    for (let i = 0; i < items.length; i += cols) {
-      this.ensure(40);
-      const top = this.y;
-      items.slice(i, i + cols).forEach((it, j) => {
-        const x = MARGIN + j * cw;
-        this.textAt(x, top - 18, it.value, 18, true, it.color ?? INK);
-        this.textAt(x, top - 32, it.label, 8.5, false, MUTED);
+  /** One line of text in several styles, side by side. Falls back to plain wrapped text if it does not fit. */
+  runs(parts: Para[], size: number) {
+    const width = parts.reduce((a, p) => a + textWidth(p.text, p.size ?? size, p.font), 0);
+    if (width > this.width) return this.text(parts.map((p) => p.text).join(""), { size, font: parts[0]?.font });
+    const lead = size * 1.3;
+    this.ensure(lead);
+    this.y -= lead;
+    let x = MX;
+    for (const p of parts) {
+      this.textAt(this.ops, x, this.y + size * 0.28, p.text, p.size ?? size, p.font ?? "regular", p.color ?? INK);
+      x += textWidth(p.text, p.size ?? size, p.font);
+    }
+  }
+
+  /** The first page's top line: a wordmark on the left, a label on the right, a rule under them. */
+  masthead(left: string, right: string, accent: Rgb) {
+    const size = 7.5;
+    const t = size * 0.18;
+    this.y -= size;
+    this.rect(MX, this.y - 1, 7, 7, accent);
+    this.textAt(this.ops, MX + 12, this.y, left.toUpperCase(), size, "bold", INK, t);
+    const r = right.toUpperCase();
+    this.textAt(this.ops, MX + this.width - textWidth(r, size, "bold", t) + t, this.y, r, size, "bold", MUTED, t);
+    this.y -= 10;
+    this.line(MX, this.y, MX + this.width, this.y, INK, 0.8);
+  }
+
+  /** A bar across the page split in proportion to the values: the shape of what is open. */
+  stackedBar(segments: { value: number; color: Rgb }[], h = 8) {
+    this.ensure(h + 4);
+    this.y -= h;
+    const total = segments.reduce((a, s) => a + s.value, 0);
+    if (!total) {
+      this.rect(MX, this.y, this.width, h, FAINT);
+      return;
+    }
+    const gap = 1.5;
+    const shown = segments.filter((s) => s.value > 0);
+    const room = this.width - gap * (shown.length - 1);
+    let x = MX;
+    for (const s of shown) {
+      const w = (s.value / total) * room;
+      this.rect(x, this.y, w, h, s.color);
+      x += w + gap;
+    }
+  }
+
+  /** A row of small colored squares with their labels. */
+  legend(items: { label: string; color: Rgb }[], size = 8) {
+    this.ensure(size * 2);
+    this.y -= size * 1.6;
+    let x = MX;
+    for (const it of items) {
+      this.rect(x, this.y + 0.5, size * 0.8, size * 0.8, it.color);
+      this.textAt(this.ops, x + size * 1.2, this.y + 0.6, it.label, size, "regular", MUTED);
+      x += size * 1.2 + textWidth(it.label, size) + 14;
+    }
+  }
+
+  /** Key figures side by side, each under a short rule: the number large, the label small and uppercase. */
+  kpis(items: { label: string; value: string; color?: Rgb }[]) {
+    const gap = 16;
+    const w = (this.width - gap * (items.length - 1)) / items.length;
+    this.ensure(64);
+    const top = this.y;
+    items.forEach((it, i) => {
+      const x = MX + i * (w + gap);
+      this.line(x, top, x + w, top, it.color ?? INK, 1.6);
+      this.textAt(this.ops, x, top - 30, it.value, 24, "bold", it.color ?? INK);
+      // greedy wrap that counts the letter spacing
+      const lines: string[] = [];
+      for (const word of it.label.toUpperCase().split(" ")) {
+        const last = lines[lines.length - 1];
+        if (last && textWidth(`${last} ${word}`, 6.5, "bold", 0.6) <= w) lines[lines.length - 1] = `${last} ${word}`;
+        else lines.push(word);
+      }
+      lines.slice(0, 2).forEach((l, k) => {
+        this.textAt(this.ops, x, top - 44 - k * 9, l, 6.5, "bold", MUTED, 0.6);
       });
-      this.y = top - 44;
+    });
+    this.y = top - 64;
+  }
+
+  /** A numbered section heading with a note on the right and a rule under it. */
+  section(n: string, title: string, aside: string, accent: Rgb) {
+    this.ensure(90);
+    this.y -= 26;
+    this.textAt(this.ops, MX, this.y + 1, n, 8, "bold", accent, 0.8);
+    this.textAt(this.ops, MX + 22, this.y, title, 13, "bold", INK);
+    if (aside) this.textAt(this.ops, MX + this.width - textWidth(aside, 8.5), this.y + 1, aside, 8.5, "regular", MUTED);
+    this.y -= 9;
+    this.line(MX, this.y, MX + this.width, this.y, INK, 0.8);
+  }
+
+  /** Horizontal bars, one per row: a tag on the left, the bar, its value and a note on the right. */
+  bars(rows: { label: string; value: number; color: Rgb; note: string; noteColor?: Rgb }[]) {
+    const max = Math.max(1, ...rows.map((r) => r.value));
+    const labelW = 70;
+    const noteW = 120;
+    const valueW = 34;
+    const trackX = MX + labelW;
+    const trackW = this.width - labelW - valueW - noteW;
+    for (const r of rows) {
+      this.ensure(22);
+      this.y -= 22;
+      const mid = this.y + 7;
+      this.textAt(this.ops, MX, mid - 2.5, r.label.toUpperCase(), 7, "bold", r.color, 1);
+      this.roundRect(trackX, mid - 3, trackW, 6, 3, WASH);
+      if (r.value) this.roundRect(trackX, mid - 3, Math.max(6, (r.value / max) * trackW), 6, 3, r.color);
+      const v = String(r.value);
+      this.textAt(this.ops, trackX + trackW + valueW - 6 - textWidth(v, 10, "bold"), mid - 3.5, v, 10, "bold", r.value ? INK : MUTED);
+      this.textAt(this.ops, MX + this.width - textWidth(r.note, 8), mid - 3, r.note, 8, "regular", r.noteColor ?? MUTED);
+      this.line(MX, this.y, MX + this.width, this.y, FAINT, 0.5);
     }
   }
 
-  /** A table with a header row, repeated on each page it runs onto. Cells wrap. */
-  table(columns: Column[], rows: string[][], opts: { size?: number; empty?: string } = {}) {
-    const size = opts.size ?? 8.5;
-    const lead = size * 1.35;
-    const pad = 4;
+  /**
+   * A table: a header of small uppercase titles, then rows separated by hairlines, each with an optional colored
+   * stripe on its left edge. The header repeats on each page the table runs onto. Cells wrap.
+   */
+  table(columns: Column[], rows: Cell[][], o: { stripe?: (i: number) => Rgb | null; empty?: string } = {}) {
+    const pad = 5;
+    const stripeW = o.stripe ? 3 : 0;
     const total = columns.reduce((a, c) => a + c.width, 0);
-    const widths = columns.map((c) => (c.width / total) * this.width);
+    const widths = columns.map((c) => (c.width / total) * (this.width - stripeW));
+    const xs = widths.map((_, i) => MX + stripeW + widths.slice(0, i).reduce((a, b) => a + b, 0));
     const header = () => {
-      const lines = columns.map((c, i) => wrap(c.title, widths[i] - 2 * pad, size, true));
-      const h = Math.max(...lines.map((l) => l.length)) * lead + 2 * pad;
-      this.ensure(h + lead + 2 * pad);
-      this.rect(MARGIN, this.y - h, this.width, h, HEAD_BG);
-      let x = MARGIN;
-      lines.forEach((ls, i) => {
-        ls.forEach((l, k) => {
-          this.textAt(
-            this.alignX(x, widths[i], l, size, true, columns[i].align, pad),
-            this.y - pad - (k + 1) * lead + size * 0.3,
-            l,
-            size,
-            true,
-            MUTED,
-          );
-        });
-        x += widths[i];
+      this.ensure(40);
+      this.y -= 16;
+      columns.forEach((c, i) => {
+        const t = c.title.toUpperCase();
+        const tw = textWidth(t, 6.3, "bold", 0.7);
+        const x = c.align === "right" ? xs[i] + widths[i] - pad - tw + 0.7 : xs[i] + pad;
+        this.textAt(this.ops, x, this.y + 4, t, 6.3, "bold", MUTED, 0.7);
       });
-      this.y -= h;
+      this.line(MX, this.y, MX + this.width, this.y, INK, 0.6);
     };
     header();
     if (!rows.length) {
-      this.text(opts.empty ?? "None.", { size, color: MUTED, indent: pad });
-      this.space(6);
+      this.y -= 6;
+      this.text(o.empty ?? "None.", { size: 9, color: MUTED, font: "italic", indent: pad });
       return;
     }
-    for (const row of rows) {
-      const cells = columns.map((c, i) => wrap(row[i] ?? "", widths[i] - 2 * pad - (c.pill ? 6 : 0), c.muted ? size - 0.5 : size, false));
-      const h = Math.max(...cells.map((l) => l.length)) * lead + 2 * pad;
-      if (this.y - h < MARGIN + 18) {
+    rows.forEach((row, ri) => {
+      // each cell as positioned lines
+      const cells = columns.map((c, i) => {
+        const cell = row[i] ?? "";
+        const paras: Para[] = typeof cell === "string" ? [{ text: cell }] : cell;
+        const out: { text: string; size: number; font: Font; color: Rgb; lead: number }[] = [];
+        for (const p of paras) {
+          const size = p.size ?? c.size ?? 8.6;
+          const font = p.font ?? c.font ?? "regular";
+          for (const l of wrap(p.text, widths[i] - 2 * pad, size, font))
+            out.push({ text: l, size, font, color: p.color ?? c.color ?? INK, lead: size * 1.4 });
+        }
+        return out;
+      });
+      const h = Math.max(...cells.map((ls) => ls.reduce((a, l) => a + l.lead, 0))) + 2 * pad + 2;
+      if (this.y - h < BOTTOM) {
         this.newPage();
         header();
       }
-      let x = MARGIN;
+      const top = this.y;
+      const stripe = o.stripe?.(ri);
+      if (stripe) this.rect(MX, top - h + 2, stripeW - 1, h - 4, stripe);
       cells.forEach((ls, i) => {
         const c = columns[i];
-        const pill = c.pill?.(row[i] ?? "");
+        const text = typeof row[i] === "string" ? (row[i] as string) : "";
+        const tag = c.tag?.(text);
+        const pill = c.pill?.(text);
+        const firstLead = ls[0]?.lead ?? 12;
+        const firstSize = ls[0]?.size ?? 8.6;
+        // the baseline of the cell's first line, shared by tags and pills so they line up with the text
+        const base = top - pad - firstLead + (firstLead - firstSize) / 2 + firstSize * 0.22 + 1.5;
+        if (tag) {
+          this.textAt(this.ops, xs[i] + pad, base + 0.6, text.toUpperCase(), 6.6, "bold", tag, 0.8);
+          return;
+        }
         if (pill) {
-          const w = textWidth(row[i], size - 0.5, true) + 10;
-          this.rect(x + pad, this.y - pad - lead - 1, w, lead + 1, pill);
-          this.textAt(x + pad + 5, this.y - pad - lead + size * 0.3, row[i], size - 0.5, true, [1, 1, 1]);
-        } else
-          ls.forEach((l, k) => {
-            const sz = c.muted ? size - 0.5 : size;
-            this.textAt(
-              this.alignX(x, widths[i], l, sz, false, c.align, pad),
-              this.y - pad - (k + 1) * lead + size * 0.3,
-              l,
-              sz,
-              false,
-              c.muted ? MUTED : INK,
-            );
-          });
-        x += widths[i];
+          const size = 7;
+          const tw = textWidth(text, size, "bold");
+          const px = c.align === "right" ? xs[i] + widths[i] - pad - tw - 10 : xs[i] + pad;
+          this.roundRect(px, base - 3.4, tw + 10, size + 5, (size + 5) / 2, pill.bg);
+          this.textAt(this.ops, px + 5, base, text, size, "bold", pill.fg);
+          return;
+        }
+        let y = top - pad;
+        for (const l of ls) {
+          y -= l.lead;
+          const x = c.align === "right" ? xs[i] + widths[i] - pad - textWidth(l.text, l.size, l.font) : xs[i] + pad;
+          this.textAt(this.ops, x, y + (l.lead - l.size) / 2 + l.size * 0.22 + 1.5, l.text, l.size, l.font, l.color);
+        }
       });
-      this.y -= h;
-      this.ops.push(`${color(LINE)} RG 0.4 w ${num(MARGIN)} ${num(this.y)} m ${num(MARGIN + this.width)} ${num(this.y)} l S`);
-    }
-    this.space(10);
-  }
-
-  private alignX(x: number, w: number, s: string, size: number, bold: boolean, align: Column["align"], pad: number) {
-    return align === "right" ? x + w - pad - textWidth(s, size, bold) : x + pad;
+      this.y = top - h;
+      this.line(MX + stripeW, this.y, MX + this.width, this.y, FAINT, 0.5);
+    });
   }
 
   /** The finished file. */
   bytes(created = new Date()): Buffer {
     const n = this.pages.length;
     const objs: string[] = [];
-    // 1 catalog, 2 pages, 3-4 fonts, 5 info, then a page and its content for each page
-    const pageIds = this.pages.map((_, i) => 6 + i * 2);
+    // 1 catalog, 2 pages, 3-6 fonts, 7 info, then a page and its content for each page
+    const pageIds = this.pages.map((_, i) => 8 + i * 2);
     objs[1] = "<< /Type /Catalog /Pages 2 0 R >>";
     objs[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${n} >>`;
-    objs[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
-    objs[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+    FONTS.forEach(([, , base], i) => {
+      objs[3 + i] = `<< /Type /Font /Subtype /Type1 /BaseFont /${base} /Encoding /WinAnsiEncoding >>`;
+    });
     const d = created.toISOString().replace(/[-:T]/g, "").slice(0, 14);
-    objs[5] = `<< /Title ${literal(this.title)} /Producer (GoatBoard) /Creator (GoatBoard) /CreationDate (D:${d}Z) >>`;
-    this.pages.forEach((ops, i) => {
-      const foot = `${this.footer} · ${i + 1} / ${n}`;
-      const body = [...ops, `BT ${color(MUTED)} rg /F1 7.5 Tf ${num(MARGIN)} ${num(MARGIN - 14)} Td ${literal(foot)} Tj ET`].join("\n");
+    objs[7] = `<< /Title ${literal(this.title)} /Producer (GoatBoard) /Creator (GoatBoard) /CreationDate (D:${d}Z) >>`;
+    const fonts = FONTS.map(([, id], i) => `/${id} ${3 + i} 0 R`).join(" ");
+    this.pages.forEach((page, i) => {
+      const ops = [...page];
+      const t = 0.9;
+      if (i > 0) {
+        const y = A4.height - TOP + 4;
+        const [l, r] = this.header.map((s) => s.toUpperCase());
+        this.textAt(ops, MX, y, l, 6.5, "bold", INK, t);
+        this.textAt(ops, MX + this.width - textWidth(r, 6.5, "bold", t) + t, y, r, 6.5, "bold", MUTED, t);
+        this.line(MX, y - 7, MX + this.width, y - 7, FAINT, 0.6, ops);
+      }
+      this.line(MX, 40, MX + this.width, 40, FAINT, 0.6, ops);
+      this.textAt(ops, MX, 28, this.footer, 7, "regular", MUTED);
+      const pg = `${i + 1} / ${n}`;
+      this.textAt(ops, MX + this.width - textWidth(pg, 7, "bold"), 28, pg, 7, "bold", INK);
+      const body = ops.join("\n");
       objs[pageIds[i]] =
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(A4.width)} ${num(A4.height)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageIds[i] + 1} 0 R >>`;
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(A4.width)} ${num(A4.height)}] /Resources << /Font << ${fonts} >> >> /Contents ${pageIds[i] + 1} 0 R >>`;
       objs[pageIds[i] + 1] = `<< /Length ${body.length} >>\nstream\n${body}\nendstream`;
     });
     let out = "%PDF-1.4\n%âãÏÓ\n";
@@ -335,7 +501,7 @@ export class PdfDoc {
     const xref = Buffer.byteLength(out, "latin1");
     out += `xref\n0 ${objs.length}\n0000000000 65535 f \n`;
     for (let id = 1; id < objs.length; id++) out += `${String(offsets[id]).padStart(10, "0")} 00000 n \n`;
-    out += `trailer\n<< /Size ${objs.length} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    out += `trailer\n<< /Size ${objs.length} /Root 1 0 R /Info 7 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
     return Buffer.from(out, "latin1");
   }
 }

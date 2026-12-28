@@ -180,6 +180,8 @@ describe("the report's formats", () => {
       const start = (m.index as number) + m[0].length;
       assert.equal(s.slice(start + Number(m[1]), start + Number(m[1]) + 10), "\nendstream");
     }
+    // the four standard fonts, none embedded
+    for (const f of ["Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Courier"]) assert.ok(s.includes(`/BaseFont /${f} `), f);
     const pages = Number(s.match(/\/Count (\d+)/)?.[1]);
     assert.ok(pages >= 3, `${pages} pages`);
     // after the header's binary marker, the file is plain ASCII: text is escaped, never raw
@@ -193,6 +195,9 @@ describe("the report's formats", () => {
     assert.deepEqual(pdf.winAnsi("a€—ñ→✓日"), [97, 0x80, 0x97, 0xf1, 45, 62, 118, 63]);
     assert.equal(pdf.textWidth("Hello", 10), (722 + 556 + 222 + 222 + 556) / 100);
     assert.ok(pdf.textWidth("Hello", 10, true) > pdf.textWidth("Hello", 10));
+    // Courier is fixed-width, and letter spacing adds to every character
+    assert.equal(pdf.textWidth("abc", 10, "mono"), 18);
+    assert.equal(pdf.textWidth("abc", 10, "mono", 1), 21);
     for (const line of pdf.wrap("one two three four five six seven", 60, 10)) assert.ok(pdf.textWidth(line, 10) <= 60, line);
     // a word longer than the line is cut rather than overflowing
     const cut = pdf.wrap("x".repeat(80), 50, 10);

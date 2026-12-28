@@ -1,6 +1,6 @@
 import * as board from "./db.ts";
 import { listFindings, SEVERITIES, type Severity, SLA_DAYS } from "./findings.ts";
-import { type Column, PdfDoc, type Rgb } from "./pdf.ts";
+import { hex, INK, MUTED, type Para, PdfDoc, type Rgb } from "./pdf.ts";
 
 /**
  * The security report: where the board stands on its findings, for a person who does not use the board (a client, an
@@ -259,6 +259,30 @@ const WORDS = {
     none: "None.",
     notes:
       "Open findings are as of the moment the report was made. A finding is fixed when its task is done, and verified when a later scan no longer reports it. SLAs: critical 7 days, high 30, medium 90, low 180.",
+    openN: (n: number) => (n === 1 ? "1 open finding" : `${n} open findings`),
+    noneOpen: "No open findings.",
+    lateTail: (n: number) => `, ${n} past ${n === 1 ? "its" : "their"} SLA.`,
+    allOk: ", all within their SLA.",
+    story: (s: Report["summary"]) =>
+      `In the period, ${s.found} found, ${s.fixed} fixed (${s.verified} verified by a later scan) and ${s.dismissed} dismissed.` +
+      (s.mean_days_to_fix != null ? ` Fixes took ${s.mean_days_to_fix} days on average.` : "") +
+      (s.oldest_open_days != null ? ` The oldest open finding has waited ${Math.floor(s.oldest_open_days)} days.` : ""),
+    kpiOpen: "Open now",
+    kpiLate: "Past their SLA",
+    kpiFixed: "Fixed in the period",
+    kpiMean: "Mean days to fix",
+    sevTitle: "Open by severity",
+    nOpen: (n: number) => `${n} open`,
+    nLate: (n: number) => `${n} late`,
+    nVerified: (n: number) => `${n} verified`,
+    slaNote: (d: number | null, late: number) => (d == null ? "no SLA" : `SLA ${d} days${late ? ` · ${late} late` : ""}`),
+    lateShort: (d: number) => `${Math.ceil(d)} d late`,
+    dueIn: (d: number) => `due in ${d} d`,
+    verifiedPill: "Verified",
+    notVerified: "Not verified yet",
+    howToRead: "How to read this report",
+    generatedOn: (s: string) => `Generated ${s}`,
+    months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     sev: { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" } as Record<Severity, string>,
     footer: "GoatBoard security report",
   },
@@ -307,6 +331,30 @@ const WORDS = {
     none: "Ninguno.",
     notes:
       "Los hallazgos abiertos son los del momento en que se generó el informe. Un hallazgo está arreglado cuando su tarea está hecha, y verificado cuando un escaneo posterior ya no lo detecta. SLA: crítico 7 días, alto 30, medio 90, bajo 180.",
+    openN: (n: number) => (n === 1 ? "1 hallazgo abierto" : `${n} hallazgos abiertos`),
+    noneOpen: "Ningún hallazgo abierto.",
+    lateTail: (n: number) => `, ${n} fuera de SLA.`,
+    allOk: ", todos dentro de su SLA.",
+    story: (s: Report["summary"]) =>
+      `En el periodo: ${s.found} encontrados, ${s.fixed} arreglados (${s.verified} verificados por un escaneo posterior) y ${s.dismissed} descartados.` +
+      (s.mean_days_to_fix != null ? ` Los arreglos tardaron ${s.mean_days_to_fix} días de media.` : "") +
+      (s.oldest_open_days != null ? ` El hallazgo abierto más antiguo lleva ${Math.floor(s.oldest_open_days)} días esperando.` : ""),
+    kpiOpen: "Abiertos ahora",
+    kpiLate: "Fuera de SLA",
+    kpiFixed: "Arreglados en el periodo",
+    kpiMean: "Días medios hasta arreglar",
+    sevTitle: "Abiertos por severidad",
+    nOpen: (n: number) => `${n} abiertos`,
+    nLate: (n: number) => `${n} fuera de plazo`,
+    nVerified: (n: number) => `${n} verificados`,
+    slaNote: (d: number | null, late: number) => (d == null ? "sin SLA" : `SLA ${d} días${late ? ` · ${late} fuera de plazo` : ""}`),
+    lateShort: (d: number) => `${Math.ceil(d)} d tarde`,
+    dueIn: (d: number) => `vence en ${d} d`,
+    verifiedPill: "Verificado",
+    notVerified: "Sin verificar",
+    howToRead: "Cómo leer este informe",
+    generatedOn: (s: string) => `Generado el ${s}`,
+    months: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
     sev: { critical: "Crítico", high: "Alto", medium: "Medio", low: "Bajo", info: "Info" } as Record<Severity, string>,
     footer: "Informe de seguridad de GoatBoard",
   },
@@ -404,105 +452,196 @@ export function toMarkdown(r: Report): string {
   return out.join("\n");
 }
 
+// ---------- design ----------
+
+const ACCENT_HEX = "#4f46e5";
+const SEV_HEX: Record<Severity, string> = { critical: "#c4262e", high: "#e8590c", medium: "#c98a00", low: "#2f74d0", info: "#8b90a0" };
+const LATE_BG = "#fdeaea";
+const OK_BG = "#e4f4ea";
+const OK_FG = "#1f7a45";
+
+const longDate = (ms: number, lang: Lang) => {
+  const d = new Date(ms);
+  return `${d.getDate()} ${WORDS[lang].months[d.getMonth()]} ${d.getFullYear()}`;
+};
+const period = (r: Report) => `${longDate(r.since, r.lang)} – ${longDate(r.until, r.lang)}`;
+const stamp = (r: Report) => {
+  const d = new Date(r.generated_at);
+  return `${longDate(r.generated_at, r.lang)}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+const scopeText = (r: Report) => {
+  const [, , [k, v]] = meta(r);
+  return `${k}: ${v}`;
+};
+/** Overdue findings by severity. */
+const lateBy = (r: Report, s: Severity) => r.open.filter((f) => f.severity === s && f.overdue_days != null).length;
+/** What an open finding's SLA says: late, due in some days, or none. */
+const slaState = (r: Report, f: OpenRow) => {
+  const w = WORDS[r.lang];
+  if (f.overdue_days != null) return { text: w.lateShort(f.overdue_days), late: true };
+  if (f.sla_days == null) return { text: w.noSla, late: false };
+  return { text: w.dueIn(Math.max(0, Math.floor(f.sla_days - f.days_open))), late: false };
+};
+
 // ---------- HTML ----------
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-const SEV_HEX: Record<Severity, string> = { critical: "#b4232a", high: "#d9480f", medium: "#b7791f", low: "#2f6fbf", info: "#6b7280" };
-
 export function toHtml(r: Report): string {
   const w = WORDS[r.lang];
-  const pill = (s: Severity) => `<span class="sev" style="background:${SEV_HEX[s]}">${esc(w.sev[s])}</span>`;
-  const table = (head: string[], rows: string[][], nums: number[] = []) =>
+  const s = r.summary;
+  const tag = (sev: Severity) => `<span class="tag" style="color:${SEV_HEX[sev]}">${esc(w.sev[sev])}</span>`;
+  const table = (head: [string, string?][], rows: { sev: Severity; cells: string[] }[]) =>
     rows.length
-      ? `<table><thead><tr>${head.map((h, i) => `<th${nums.includes(i) ? ' class="n"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
-          .map((row) => `<tr>${row.map((c, i) => `<td${nums.includes(i) ? ' class="n"' : ""}>${c}</td>`).join("")}</tr>`)
+      ? `<table><thead><tr>${head.map(([h, cls]) => `<th${cls ? ` class="${cls}"` : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
+          .map(
+            (row) =>
+              `<tr style="--sev:${SEV_HEX[row.sev]}">${row.cells.map((c, i) => `<td${head[i][1] ? ` class="${head[i][1]}"` : ""}>${c}</td>`).join("")}</tr>`,
+          )
           .join("")}</tbody></table>`
       : `<p class="none">${esc(w.none)}</p>`;
+  const finding = (title: string, sub: string) => `<div class="title">${esc(title)}</div><div class="sub">${esc(sub)}</div>`;
+  const section = (n: number, title: string, aside: string) =>
+    `<div class="section"><span class="num">${String(n).padStart(2, "0")}</span><h2>${esc(title)}</h2><span class="aside">${esc(aside)}</span></div>`;
+  const total = s.open_total || 1;
+  const maxSev = Math.max(1, ...SEVERITIES.map((x) => s.open[x]));
   return `<!doctype html>
 <html lang="${r.lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>${esc(w.title)} · ${ymd(r.until)}</title>
+<title>${esc(w.title)} · ${esc(period(r))}</title>
 <style>
-  :root { --ink: #1c1c21; --muted: #6b6d75; --line: #e2e3e6; --head: #f3f3f5; }
+  :root { --ink: #15171c; --muted: #6b7080; --faint: #e7e9ee; --wash: #f5f6f8; --accent: ${ACCENT_HEX}; --late: ${SEV_HEX.critical}; }
   * { box-sizing: border-box; }
-  body { margin: 0 auto; max-width: 1040px; padding: 40px 32px; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); }
-  h1 { font-size: 26px; margin: 0 0 6px; }
-  h2 { font-size: 18px; margin: 32px 0 10px; }
-  h3 { font-size: 14px; margin: 20px 0 8px; color: var(--muted); }
-  dl.meta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; color: var(--muted); }
-  dl.meta dt { font-weight: 600; }
-  dl.meta dd { margin: 0; }
-  .figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 8px; }
-  .figure { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
-  .figure b { display: block; font-size: 24px; line-height: 1.2; }
-  .figure span { color: var(--muted); font-size: 12px; }
-  .figure.alert b { color: ${SEV_HEX.critical}; }
+  body { margin: 0 auto; max-width: 960px; padding: 48px 40px 64px; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .masthead { display: flex; justify-content: space-between; align-items: center; padding-bottom: 9px; border-bottom: 1.5px solid var(--ink); font-size: 10.5px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
+  .masthead .brand::before { content: ""; display: inline-block; width: 9px; height: 9px; background: var(--accent); margin-right: 9px; vertical-align: -1px; }
+  .masthead .kind { color: var(--muted); }
+  h1 { font-size: 38px; line-height: 1.1; letter-spacing: -.02em; margin: 34px 0 8px; }
+  .meta { color: var(--muted); font-size: 12.5px; }
+  .shape { display: flex; gap: 2px; height: 10px; margin: 30px 0 9px; }
+  .shape span { display: block; height: 100%; }
+  .shape .empty { flex: 1; background: var(--faint); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 12px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; vertical-align: -.5px; }
+  .headline { font-size: 25px; font-weight: 700; letter-spacing: -.01em; line-height: 1.25; margin: 26px 0 6px; }
+  .headline .late { color: var(--late); }
+  .story { color: var(--muted); font-size: 15px; max-width: 760px; margin: 0; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; margin: 30px 0 8px; }
+  .kpi { border-top: 2px solid var(--ink); padding-top: 8px; }
+  .kpi b { display: block; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }
+  .kpi span { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  .kpi.alert { border-color: var(--late); } .kpi.alert b { color: var(--late); }
+  .section { display: flex; align-items: baseline; gap: 12px; margin: 44px 0 0; padding-bottom: 9px; border-bottom: 1.2px solid var(--ink); break-after: avoid; }
+  .section .num { color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .1em; }
+  .section h2 { font-size: 19px; margin: 0; flex: 1; }
+  .section .aside { color: var(--muted); font-size: 12.5px; }
+  .bars { display: grid; grid-template-columns: 90px 1fr 48px 190px; align-items: center; }
+  .bars > * { padding: 9px 0; border-bottom: 1px solid var(--faint); }
+  .bars .track { height: 100%; display: flex; align-items: center; }
+  .bars .track::before { content: ""; display: block; height: 7px; border-radius: 4px; background: var(--wash); width: 100%; }
+  .bars .track { position: relative; }
+  .bars .fill { position: absolute; left: 0; height: 7px; border-radius: 4px; }
+  .bars .n { text-align: right; font-weight: 700; padding-right: 14px; }
+  .bars .note { text-align: right; color: var(--muted); font-size: 12px; }
+  .bars .note.late { color: var(--late); }
+  .tag { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; background: var(--head); color: var(--muted); font-weight: 600; }
-  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  td.n, th.n { text-align: right; white-space: nowrap; }
-  td code { font-size: 12px; word-break: break-all; }
-  .sev { display: inline-block; color: #fff; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-  .late { color: ${SEV_HEX.critical}; font-weight: 600; white-space: nowrap; }
-  .none, .notes { color: var(--muted); }
-  .notes { margin-top: 32px; font-size: 12px; }
-  @media print { body { padding: 0; max-width: none; } @page { size: A4; margin: 16mm; } tr { break-inside: avoid; } h2 { break-after: avoid; } }
+  th { text-align: left; color: var(--muted); font-size: 9.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 12px 8px 7px; border-bottom: 1px solid var(--ink); }
+  td { padding: 9px 8px; border-bottom: 1px solid var(--faint); vertical-align: top; }
+  tbody td:first-child { box-shadow: inset 3px 0 0 var(--sev); padding-left: 12px; }
+  th.r, td.r { text-align: right; white-space: nowrap; }
+  td.id { color: var(--muted); white-space: nowrap; }
+  .title { font-weight: 500; }
+  .sub { color: var(--muted); font: 11.5px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; word-break: break-all; margin-top: 2px; }
+  .pill { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .pill.late { background: ${LATE_BG}; color: var(--late); }
+  .pill.ok { background: ${OK_BG}; color: ${OK_FG}; }
+  .soft { color: var(--muted); white-space: nowrap; }
+  .reason { font-style: italic; }
+  .none { color: var(--muted); font-style: italic; }
+  .notes { margin-top: 48px; padding-top: 12px; border-top: 1px solid var(--faint); color: var(--muted); font-size: 12px; }
+  .notes b { display: block; color: var(--ink); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 4px; }
+  @media print { body { padding: 0; max-width: none; } @page { size: A4; margin: 16mm 15mm; } tr { break-inside: avoid; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 </style>
 </head>
 <body>
-<h1>${esc(w.title)}</h1>
-<dl class="meta">${meta(r)
-    .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
-    .join("")}</dl>
-<h2>${esc(w.summary)}</h2>
-<div class="figures">${figures(r)
-    .map(([k, v], i) => `<div class="figure${i === 1 && r.summary.overdue ? " alert" : ""}"><b>${esc(v)}</b><span>${esc(k)}</span></div>`)
-    .join("")}</div>
-<h3>${esc(w.bySeverity)}</h3>
+<header class="masthead"><span class="brand">GoatBoard</span><span class="kind">${esc(w.title)}</span></header>
+<h1>${esc(period(r))}</h1>
+<div class="meta">${esc(w.generatedOn(stamp(r)))} · ${esc(scopeText(r))}</div>
+<div class="shape">${
+    s.open_total
+      ? SEVERITIES.filter((x) => s.open[x])
+          .map((x) => `<span style="flex:${s.open[x] / total};background:${SEV_HEX[x]}"></span>`)
+          .join("")
+      : '<span class="empty"></span>'
+  }</div>
+<div class="legend">${SEVERITIES.map((x) => `<span><i style="background:${SEV_HEX[x]}"></i>${esc(w.sev[x])} ${s.open[x]}</span>`).join("")}</div>
+<p class="headline">${
+    s.open_total
+      ? `${esc(w.openN(s.open_total))}${s.overdue ? `<span class="late">${esc(w.lateTail(s.overdue))}</span>` : esc(w.allOk)}`
+      : esc(w.noneOpen)
+  }</p>
+<p class="story">${esc(w.story(s))}</p>
+<div class="kpis">
+  <div class="kpi"><b>${s.open_total}</b><span>${esc(w.kpiOpen)}</span></div>
+  <div class="kpi${s.overdue ? " alert" : ""}"><b>${s.overdue}</b><span>${esc(w.kpiLate)}</span></div>
+  <div class="kpi"><b>${s.fixed}</b><span>${esc(w.kpiFixed)}</span></div>
+  <div class="kpi"><b>${fmt(s.mean_days_to_fix)}</b><span>${esc(w.kpiMean)}</span></div>
+</div>
+${section(1, w.sevTitle, w.nOpen(s.open_total))}
+<div class="bars">${SEVERITIES.map((x) => {
+    const late = lateBy(r, x);
+    return `${tag(x)}<div class="track"><span class="fill" style="width:${s.open[x] ? Math.max(1.5, (s.open[x] / maxSev) * 100) : 0}%;background:${SEV_HEX[x]}"></span></div><div class="n">${s.open[x]}</div><div class="note${late ? " late" : ""}">${esc(w.slaNote(SLA_DAYS[x], late))}</div>`;
+  }).join("")}</div>
+${section(2, w.openTitle, `${w.nOpen(r.open.length)} · ${w.nLate(s.overdue)}`)}
 ${table(
-  [w.severity, w.count, w.sla],
-  SEVERITIES.map((s) => [pill(s), String(r.summary.open[s]), esc(String(SLA_DAYS[s] ?? w.noSla))]),
-  [1, 2],
-)}
-<h2>${esc(w.openTitle)}</h2>
+  [[w.severity], ["#"], [w.finding], [w.age, "r"], [w.state, "r"]],
+  r.open.map((f) => {
+    const st = slaState(r, f);
+    return {
+      sev: f.severity,
+      cells: [
+        tag(f.severity),
+        `#${f.task_id}`,
+        finding(`${f.title}${f.cwe ? ` (${f.cwe})` : ""}`, `${f.tool} · ${where(f)}`),
+        String(Math.floor(f.days_open)),
+        st.late ? `<span class="pill late">${esc(st.text)}</span>` : `<span class="soft">${esc(st.text)}</span>`,
+      ],
+    };
+  }),
+).replace(/<td>#/g, '<td class="id">#')}
+${section(3, w.fixedTitle, `${s.fixed} · ${w.nVerified(s.verified)}`)}
 ${table(
-  [w.severity, w.task, w.finding, w.tool, w.where, w.age, w.state],
-  r.open.map((f) => [
-    pill(f.severity),
-    `#${f.task_id}`,
-    `${esc(f.title)}${f.cwe ? ` <span class="none">${esc(f.cwe)}</span>` : ""}`,
-    esc(f.tool),
-    `<code>${esc(where(f))}</code>`,
-    String(f.days_open),
-    f.overdue_days != null ? `<span class="late">${esc(w.late(f.overdue_days))}</span>` : esc(f.sla_days == null ? w.noSla : w.ok),
-  ]),
-  [1, 5],
-)}
-<h2>${esc(w.fixedTitle)}</h2>
+  [[w.severity], ["#"], [w.finding], [w.toFix, "r"], [w.check, "r"]],
+  r.fixed.map((f) => ({
+    sev: f.severity,
+    cells: [
+      tag(f.severity),
+      `#${f.task_id}`,
+      finding(f.title, `${f.tool} · ${ymd(f.first_seen)} – ${ymd(f.closed_at)}`),
+      String(f.days_to_fix),
+      f.verified ? `<span class="pill ok">${esc(w.verifiedPill)}</span>` : `<span class="soft">${esc(w.notVerified)}</span>`,
+    ],
+  })),
+).replace(/<td>#/g, '<td class="id">#')}
+${section(4, w.dismissedTitle, String(s.dismissed))}
 ${table(
-  [w.severity, w.task, w.finding, w.tool, w.closed, w.toFix, w.check],
-  r.fixed.map((f) => [
-    pill(f.severity),
-    `#${f.task_id}`,
-    esc(f.title),
-    esc(f.tool),
-    ymd(f.closed_at),
-    String(f.days_to_fix),
-    esc(f.verified ? w.yes : w.no),
-  ]),
-  [1, 5],
-)}
-<h2>${esc(w.dismissedTitle)}</h2>
-${table(
-  [w.severity, w.task, w.finding, w.reason, w.by],
-  r.dismissed.map((f) => [pill(f.severity), `#${f.task_id}`, esc(f.title), esc(f.reason), esc(f.by ?? "")]),
-  [1],
-)}
-<p class="notes">${esc(w.notes)}</p>
+  [[w.severity], ["#"], [w.finding], [w.reason], [w.by]],
+  r.dismissed.map((f) => ({
+    sev: f.severity,
+    cells: [
+      tag(f.severity),
+      `#${f.task_id}`,
+      finding(f.title, f.tool),
+      `<span class="reason">${esc(f.reason)}</span>`,
+      `<span class="soft">${esc(f.by ?? "")}${f.closed_at ? `<br>${ymd(f.closed_at)}` : ""}</span>`,
+    ],
+  })),
+).replace(/<td>#/g, '<td class="id">#')}
+<p class="notes"><b>${esc(w.howToRead)}</b>${esc(w.notes)}</p>
 </body>
 </html>
 `;
@@ -510,93 +649,140 @@ ${table(
 
 // ---------- PDF ----------
 
-const SEV_RGB: Record<Severity, Rgb> = {
-  critical: [0.71, 0.14, 0.16],
-  high: [0.85, 0.28, 0.06],
-  medium: [0.72, 0.47, 0.12],
-  low: [0.18, 0.44, 0.75],
-  info: [0.42, 0.45, 0.5],
-};
+const SEV_RGB = Object.fromEntries(SEVERITIES.map((s) => [s, hex(SEV_HEX[s])])) as Record<Severity, Rgb>;
 
 export function toPdf(r: Report): Buffer {
   const w = WORDS[r.lang];
-  const doc = new PdfDoc(`${w.title} ${ymd(r.until)}`, `${w.footer} · ${ymd(r.since)} – ${ymd(r.until)}`);
-  const sevName = Object.fromEntries(SEVERITIES.map((s) => [w.sev[s], SEV_RGB[s]])) as Record<string, Rgb>;
-  const pill = (cell: string) => sevName[cell] ?? null;
+  const s = r.summary;
+  const accent = hex(ACCENT_HEX);
+  const late = SEV_RGB.critical;
+  const doc = new PdfDoc(`${w.title} · ${period(r)}`, ["GoatBoard", `${w.title} · ${period(r)}`], `${w.generatedOn(stamp(r))} · ${scopeText(r)}`);
+  const byName = Object.fromEntries(SEVERITIES.map((x) => [w.sev[x], SEV_RGB[x]])) as Record<string, Rgb>;
+  const tag = (cell: string) => byName[cell] ?? null;
+  const sub = (text: string): Para[] => [{ text, font: "mono", size: 6.9, color: MUTED }];
 
-  doc.text(w.title, { size: 22, bold: true });
-  doc.space(6);
-  for (const [k, v] of meta(r)) doc.text(`${k}: ${v}`, { size: 9.5, color: [0.42, 0.43, 0.47] });
-  doc.space(6);
-  doc.rule();
+  // cover
+  doc.masthead("GoatBoard", w.title, accent);
+  doc.space(30);
+  doc.text(period(r), { size: 27, font: "bold", lead: 32 });
+  doc.space(2);
+  doc.text(`${w.generatedOn(stamp(r))} · ${scopeText(r)}`, { size: 8.8, color: MUTED });
+  doc.space(26);
+  doc.stackedBar(SEVERITIES.map((x) => ({ value: s.open[x], color: SEV_RGB[x] })));
+  doc.space(2);
+  doc.legend(SEVERITIES.map((x) => ({ label: `${w.sev[x]} ${s.open[x]}`, color: SEV_RGB[x] })));
+  doc.space(20);
+  if (s.open_total)
+    doc.runs(
+      [
+        { text: w.openN(s.open_total), font: "bold" },
+        s.overdue ? { text: w.lateTail(s.overdue), font: "bold", color: late } : { text: w.allOk, font: "bold" },
+      ],
+      18,
+    );
+  else doc.runs([{ text: w.noneOpen, font: "bold" }], 18);
+  doc.space(4);
+  doc.text(w.story(s), { size: 10, color: MUTED, lead: 15 });
+  doc.space(26);
+  doc.kpis([
+    { label: w.kpiOpen, value: String(s.open_total) },
+    { label: w.kpiLate, value: String(s.overdue), color: s.overdue ? late : undefined },
+    { label: w.kpiFixed, value: String(s.fixed) },
+    { label: w.kpiMean, value: fmt(s.mean_days_to_fix) },
+  ]);
 
-  doc.heading(w.summary);
-  doc.figures(figures(r).map(([label, value], i) => ({ label, value, color: i === 1 && r.summary.overdue ? SEV_RGB.critical : undefined })));
-  doc.space(4);
-  const sevCols: Column[] = [
-    { title: w.severity, width: 3, pill },
-    { title: w.count, width: 1, align: "right" },
-    { title: w.sla, width: 1, align: "right" },
-  ];
-  doc.text(w.bySeverity, { size: 10, bold: true, color: [0.42, 0.43, 0.47] });
-  doc.space(4);
-  doc.table(
-    sevCols,
-    SEVERITIES.map((s) => [w.sev[s], String(r.summary.open[s]), String(SLA_DAYS[s] ?? w.noSla)]),
+  doc.section("01", w.sevTitle, w.nOpen(s.open_total), accent);
+  doc.bars(
+    SEVERITIES.map((x) => {
+      const n = lateBy(r, x);
+      return { label: w.sev[x], value: s.open[x], color: SEV_RGB[x], note: w.slaNote(SLA_DAYS[x], n), noteColor: n ? late : undefined };
+    }),
   );
 
-  doc.heading(w.openTitle);
+  doc.section("02", w.openTitle, `${w.nOpen(r.open.length)} · ${w.nLate(s.overdue)}`, accent);
+  const lateTexts = new Set<string>();
   doc.table(
     [
-      { title: w.severity, width: 1.3, pill },
-      { title: w.task, width: 0.8, align: "right" },
-      { title: w.finding, width: 3.9 },
-      { title: w.tool, width: 1.7, muted: true },
-      { title: w.where, width: 2.7, muted: true },
-      { title: w.age, width: 1.2, align: "right" },
-      { title: w.state, width: 1.4 },
+      { title: w.severity, width: 1.2, tag },
+      { title: "#", width: 0.55, color: MUTED },
+      { title: w.finding, width: 5.7 },
+      { title: w.age, width: 1, align: "right" },
+      {
+        title: w.state,
+        width: 1.45,
+        align: "right",
+        color: MUTED,
+        size: 7.8,
+        pill: (c) => (lateTexts.has(c) ? { bg: hex(LATE_BG), fg: late } : null),
+      },
     ],
-    r.open.map((f) => [
+    r.open.map((f) => {
+      const st = slaState(r, f);
+      if (st.late) lateTexts.add(st.text);
+      return [
+        w.sev[f.severity],
+        `#${f.task_id}`,
+        [{ text: `${f.title}${f.cwe ? ` (${f.cwe})` : ""}` }, ...sub(`${f.tool} · ${where(f)}`)],
+        String(Math.floor(f.days_open)),
+        st.text,
+      ];
+    }),
+    { stripe: (i) => SEV_RGB[r.open[i].severity], empty: w.none },
+  );
+
+  doc.section("03", w.fixedTitle, `${s.fixed} · ${w.nVerified(s.verified)}`, accent);
+  doc.table(
+    [
+      { title: w.severity, width: 1.2, tag },
+      { title: "#", width: 0.55, color: MUTED },
+      { title: w.finding, width: 5.5 },
+      { title: w.toFix, width: 1.1, align: "right" },
+      {
+        title: w.check,
+        width: 1.55,
+        align: "right",
+        color: MUTED,
+        size: 7.8,
+        pill: (c) => (c === w.verifiedPill ? { bg: hex(OK_BG), fg: hex(OK_FG) } : null),
+      },
+    ],
+    r.fixed.map((f) => [
       w.sev[f.severity],
       `#${f.task_id}`,
-      `${f.title}${f.cwe ? ` (${f.cwe})` : ""}`,
-      f.tool,
-      where(f),
-      String(f.days_open),
-      f.overdue_days != null ? w.late(f.overdue_days) : f.sla_days == null ? w.noSla : w.ok,
+      [{ text: f.title }, ...sub(`${f.tool} · ${ymd(f.first_seen)} – ${ymd(f.closed_at)}`)],
+      String(f.days_to_fix),
+      f.verified ? w.verifiedPill : w.notVerified,
     ]),
-    { empty: w.none },
+    { stripe: (i) => SEV_RGB[r.fixed[i].severity], empty: w.none },
   );
 
-  doc.heading(w.fixedTitle);
+  doc.section("04", w.dismissedTitle, String(s.dismissed), accent);
   doc.table(
     [
-      { title: w.severity, width: 1.3, pill },
-      { title: w.task, width: 0.8, align: "right" },
-      { title: w.finding, width: 5 },
-      { title: w.tool, width: 1.5, muted: true },
-      { title: w.closed, width: 1.5 },
-      { title: w.toFix, width: 1.1, align: "right" },
-      { title: w.check, width: 1 },
+      { title: w.severity, width: 1.2, tag },
+      { title: "#", width: 0.55, color: MUTED },
+      { title: w.finding, width: 3.6 },
+      { title: w.reason, width: 3.6, font: "italic" },
+      { title: w.by, width: 1.25, color: MUTED },
     ],
-    r.fixed.map((f) => [w.sev[f.severity], `#${f.task_id}`, f.title, f.tool, ymd(f.closed_at), String(f.days_to_fix), f.verified ? w.yes : w.no]),
-    { empty: w.none },
+    r.dismissed.map((f) => [
+      w.sev[f.severity],
+      `#${f.task_id}`,
+      [{ text: f.title }, ...sub(f.tool)],
+      f.reason,
+      [
+        { text: f.by ?? "", color: MUTED },
+        { text: f.closed_at ? ymd(f.closed_at) : "", color: MUTED, size: 7.5 },
+      ],
+    ]),
+    { stripe: (i) => SEV_RGB[r.dismissed[i].severity], empty: w.none },
   );
 
-  doc.heading(w.dismissedTitle);
-  doc.table(
-    [
-      { title: w.severity, width: 1.3, pill },
-      { title: w.task, width: 0.8, align: "right" },
-      { title: w.finding, width: 4 },
-      { title: w.reason, width: 4 },
-      { title: w.by, width: 1.2, muted: true },
-    ],
-    r.dismissed.map((f) => [w.sev[f.severity], `#${f.task_id}`, f.title, f.reason, f.by ?? ""]),
-    { empty: w.none },
-  );
-  doc.space(8);
-  doc.text(w.notes, { size: 8, color: [0.42, 0.43, 0.47] });
+  doc.space(28);
+  doc.ensure(60);
+  doc.label(w.howToRead, INK, 6.5);
+  doc.space(2);
+  doc.text(w.notes, { size: 8, color: MUTED, lead: 12 });
   return doc.bytes(new Date(r.generated_at));
 }
 

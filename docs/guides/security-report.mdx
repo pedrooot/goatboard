@@ -14,9 +14,9 @@ now and how late it is, what was fixed and verified in a period, how long fixes 
 
 | Section | What it shows |
 |---|---|
-| **Summary** | Findings open now, how many are past their SLA, found, fixed and verified, dismissed in the period, the mean days to fix and the oldest open finding. |
-| **Open findings by severity** | How many are open for each severity, with its SLA in days. |
-| **Open findings** | Every open finding, most severe first and, within a severity, the most overdue and then the oldest first: its task, title and CWE, the scanner, where it is, how many days it has been open, and whether it is within its SLA or how many days late. |
+| **Summary** | A bar with the share of each severity among open findings, one line with how many are open and how many are past their SLA, a sentence with what was found, fixed, verified and dismissed in the period, the mean time to fix and the oldest open finding, and four key figures. |
+| **Open by severity** | A bar for each severity, with its SLA in days and how many are past it. |
+| **Open findings** | Every open finding, most severe first and, within a severity, the most overdue and then the oldest first: its task, title and CWE, the scanner, where it is, how many days it has been open, and how many days are left before its SLA or how many days late it is. |
 | **Fixed in the period** | Findings whose task was done in the period: when, how many days the fix took (from the first scan that reported it), and whether a later scan verified it. |
 | **Dismissed in the period** | Findings dismissed in the period, with the reason given and who dismissed them. |
 
@@ -28,13 +28,13 @@ applies to what was found, fixed and dismissed.
 
 | Format | For |
 |---|---|
-| **PDF** | Sending or archiving. A4, with the summary first, tables that continue across pages with their header, and the period and page number in each footer. |
-| **HTML** | One self-contained file: styles inline, nothing loaded from elsewhere, and a print style, so a browser's *Print* gives a clean copy. |
+| **PDF** | Sending or archiving. A4: the period and the summary on the first page, then numbered sections; each row has a stripe in its severity's color, tables continue across pages with their header, and every page has the period on top and its number at the bottom. |
+| **HTML** | The same design in one self-contained file: styles inline, nothing loaded from elsewhere, and a print style, so a browser's *Print* gives a copy close to the PDF. |
 | **Markdown** | Pasting into a pull request, a wiki or a ticket. |
 | **JSON** | Your own tools: the same data, from the API or the CLI. |
 
 The PDF is written by the board itself (`src/pdf.ts`), with no library and no browser: text in Helvetica, which
-every PDF reader has. Spanish and other Western European text comes out as written; characters outside that set
+every PDF reader has, and Courier for paths. Spanish and other Western European text comes out as written; characters outside that set
 appear as `?`.
 
 The report is in English or Spanish: the board's language when you export it from the UI, `--lang` in the CLI,
