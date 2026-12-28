@@ -7,6 +7,16 @@ change the API, the MCP tools or agent files.
 From 0.2.0 on, release-please writes each entry from the commit messages
 (see CONTRIBUTING.md, "Releases").
 
+## [0.3.1](https://github.com/pedrooot/goatboard/compare/v0.3.0...v0.3.1) (2026-12-28)
+
+
+### Dependencies
+
+* **npm:** bump the npm-minor-patch group across 1 directory with 4 updates ([#87](https://github.com/pedrooot/goatboard/issues/87)) ([0e82ef1](https://github.com/pedrooot/goatboard/commit/0e82ef12414a8692c3eadc564116100849cb270d))
+* **npm:** update the MCP SDK's own hono to 4.13.26 ([#91](https://github.com/pedrooot/goatboard/issues/91)) ([cb46d63](https://github.com/pedrooot/goatboard/commit/cb46d6383dcfd3e16458261094a046f06f575816))
+* **web:** bump @types/react in /web in the react group ([#85](https://github.com/pedrooot/goatboard/issues/85)) ([85628ec](https://github.com/pedrooot/goatboard/commit/85628ec2b6f310687caab4715fdb6ea8c5efeb6b))
+* **web:** bump the web-minor-patch group across 1 directory with 2 updates ([#86](https://github.com/pedrooot/goatboard/issues/86)) ([d1b5fa3](https://github.com/pedrooot/goatboard/commit/d1b5fa3e0ed086af2c121252dd40151c39e9e188))
+
 ## [0.3.0](https://github.com/pedrooot/goatboard/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 
