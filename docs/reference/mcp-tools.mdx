@@ -13,9 +13,12 @@ do is recorded in that name.
 
 **Limits for agent runs.** `update_task` changes only tasks the agent claimed, created or is assigned to, refuses to
 change the status of a task another agent has claimed, never moves a task out of `backlog`, and sets `done` only for an
-agent that takes work from *Review*, on a task in review that it claimed, whose branch has not moved since. `create_task`
-cannot create a task in `review` or `done`. Errors say what the board refused, never internal details. These limits do
-not apply to the board token.
+agent that takes work from *Review*, on a task in review that it claimed, whose branch has not moved since. It never
+sets `in_progress` (`claim_task` starts a task), and a task in *Review* is moved only by the reviewer that claimed it.
+`claim_task` with `from: "review"` is for agents with `picks: review` only. `create_task` cannot create a task in
+`review` or `done`, puts an agent's top-level tasks in `backlog`, takes a `parent_id` only of a task the agent may
+change, and an agent creates at most 100 tasks an hour (imported findings included). Errors say what the board
+refused, never internal details. These limits do not apply to the board token.
 
 The server also sends instructions to the client: claim a task, work on it, leave short progress comments, set the
 final status with a note, mention others with `@name` to ask them something, and never leave a claimed task in
@@ -49,7 +52,8 @@ reason.
 <ResponseField name="import_findings" type="report, task_id?, format?, min_severity?, limit?, workdir?, labels?">
   Import a scanner's report, as `board import` does. Agents need `can_import_findings: true` and pass `task_id`, a task
   they have claimed: the findings are for its working directory, new and reopened ones go to *Backlog*, at most 50 new
-  tasks are created, and the scan never verifies a fix. A note in the task's thread lists what was imported. The person
+  tasks are created, and the scan never verifies a fix nor changes a finding the board knows. Agents import `sarif`,
+  `trufflehog`, `ocsf` and `nuclei` reports only. A note in the task's thread lists what was imported. The person
   may pass `workdir` instead. `labels` go on the tasks it makes, along with those of the agent's task. Answers what
   `POST /api/findings/import` answers. See
   [Imports by agents](/guides/security-findings#imports-by-agents).
@@ -74,8 +78,8 @@ reason.
 
 <ResponseField name="claim_task" type="id?, from?">
   Claim a task so nobody else works on it. Without `id`, claims the best ready task for the caller, including
-  unassigned ones. `from: "todo"` (default) moves it to *In progress*; `from: "review"` claims a task waiting for review.
-  Answers "nothing to claim" when there is none. See [Claiming](/concepts/tasks#claiming).
+  unassigned ones. `from: "todo"` (default) moves it to *In progress*; `from: "review"` claims a task waiting for review
+  (reviewers only) and notes the branch's commit, the one an approval is for. Answers "nothing to claim" when there is none. See [Claiming](/concepts/tasks#claiming).
 </ResponseField>
 
 <ResponseField name="update_task" type="id, status?, type?, assignee?, priority?, title?, description?, labels?, note?">
@@ -90,8 +94,8 @@ reason.
 
 <ResponseField name="create_task" type="title, description?, type?, assignee?, parent_id?, depends_on?, priority?, status?, labels?">
   Create a task, typically a subtask of the one being worked on. A subtask gets its parent's working directory, and its
-  parent's labels when it is given none.
-  `status` defaults to `todo` and `type` to `task`.
+  parent's labels when it is given none. A title has at most 300 characters.
+  `status` defaults to `todo` (`backlog` for an agent's top-level task) and `type` to `task`.
 </ResponseField>
 
 <ResponseField name="merge_task" type="id, note?">

@@ -146,13 +146,43 @@ describe("pull requests", () => {
         f(".github/workflows/ci.yml"),
         f(".github/actions/x/action.yml"),
         f(".github/CODEOWNERS"),
+        f(".github/ISSUE_TEMPLATE/bug.md"),
         f("src/a.ts"),
         // the folder itself as a symlink, or a submodule anywhere under .github
         f(".github/workflows", "120000"),
         f(".github/vendor", "160000"),
       ]),
-      [".github/workflows/ci.yml", ".github/actions/x/action.yml", ".github/workflows", ".github/vendor"],
+      [".github/workflows/ci.yml", ".github/actions/x/action.yml", ".github/CODEOWNERS", ".github/workflows", ".github/vendor"],
     );
+  });
+
+  test("other CI systems, agents' settings and git hooks are protected files too", () => {
+    const f = (path: string) => ({ path, mode: "100644" });
+    const paths = [
+      ".circleci/config.yml",
+      "azure-pipelines.yml",
+      "Jenkinsfile",
+      ".buildkite/pipeline.yml",
+      ".travis.yml",
+      "bitbucket-pipelines.yml",
+      ".drone.yml",
+      "cloudbuild.yaml",
+      ".claude/settings.json",
+      "web/.claude/settings.local.json",
+      ".cursor/hooks.json",
+      ".gemini/settings.json",
+      ".opencode/plugin/x.ts",
+      ".codex/config.toml",
+      ".mcp.json",
+      ".github/mcp.json",
+      ".github/copilot/settings.json",
+      ".github/hooks/hooks.json",
+      ".husky/pre-commit",
+      ".githooks/pre-push",
+      ".envrc",
+      ".gitmodules",
+    ];
+    assert.deepEqual(protectedFiles([...paths, "src/claude.ts", "docs/jenkins.md", "CLAUDE.md"].map(f)), paths);
   });
 
   test("a workflow with a non-ASCII name is not hidden by git's quoting", async () => {

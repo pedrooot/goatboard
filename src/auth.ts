@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fchmodSync, fstatSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { HOME } from "./paths.ts";
 
@@ -12,8 +12,6 @@ import { HOME } from "./paths.ts";
  */
 
 export const TOKEN_FILE = process.env.BOARD_TOKEN_FILE ?? join(HOME, "board.token");
-/** The cookie the UI keeps the board token in. */
-export const COOKIE = "board_session";
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 /** Compares secrets in constant time. */
@@ -21,19 +19,57 @@ export const sameSecret = (a: string, b: string) => timingSafeEqual(digest(a), d
 
 const newSecret = () => randomBytes(32).toString("base64url");
 
-/** Reads the board token, creating the file (mode 0600) the first time. */
-export function loadBoardToken(file = TOKEN_FILE): string {
-  if (process.env.BOARD_TOKEN) return process.env.BOARD_TOKEN;
-  if (existsSync(file)) {
-    // a token others can read is no secret: tighten the file if someone loosened it
-    try {
-      chmodSync(file, 0o600);
-    } catch {}
-    const token = readFileSync(file, "utf8").trim();
-    if (token.length >= 32) return token;
+/** The shortest board token the board accepts: a short one could be guessed. */
+export const MIN_TOKEN = 32;
+/** Whether loadBoardToken made a new token file just now: only then is its sign-in link printed to a log. */
+export let tokenCreated = false;
+
+/**
+ * Reads the board token, creating the file (mode 0600) the first time. The file is opened without following a
+ * symlink, and refused when it is not a plain file of this account's: anyone who could put their own there would be
+ * the person on the board. A file others may read is tightened to 0600.
+ */
+export function loadBoardToken(file = TOKEN_FILE, env: NodeJS.ProcessEnv = process.env): string {
+  tokenCreated = false;
+  if (env.BOARD_TOKEN != null) {
+    if (env.BOARD_TOKEN.trim().length < MIN_TOKEN)
+      throw new Error(`BOARD_TOKEN is shorter than ${MIN_TOKEN} characters: use a random one, such as \`openssl rand -base64 32\``);
+    return env.BOARD_TOKEN.trim();
   }
+  let fd: number;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`cannot read the board token in ${file}: ${(e as Error).message}`);
+    return createToken(file);
+  }
+  let token: string;
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new Error(`${file} is not a plain file`);
+    if (typeof process.getuid === "function" && st.uid !== process.getuid()) throw new Error(`${file} belongs to another account`);
+    // a token others can read is no secret: tighten the file if someone loosened it
+    if (st.mode & 0o077) fchmodSync(fd, 0o600);
+    token = readFileSync(fd, "utf8").trim();
+  } finally {
+    closeSync(fd);
+  }
+  if (token.length >= MIN_TOKEN) return token;
+  // too short to be a secret: a new one in its place
+  unlinkSync(file);
+  return createToken(file);
+}
+
+function createToken(file: string): string {
   const token = newSecret();
-  writeFileSync(file, `${token}\n`, { mode: 0o600 });
+  // O_EXCL: never over a file (or a link) someone put there in the meantime
+  const out = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try {
+    writeSync(out, `${token}\n`);
+  } finally {
+    closeSync(out);
+  }
+  tokenCreated = true;
   return token;
 }
 
@@ -66,13 +102,18 @@ export function identify(secret: string | undefined, boardToken: string): Caller
   return run ? { kind: "run", ...run } : null;
 }
 
-/** The secret a request carries: `Authorization: Bearer …`, or the UI's cookie. */
+/** The secret a request carries in `Authorization: Bearer …` (the CLI, MCP clients, agents). */
 export function secretOf(headers: Headers): string | undefined {
   const auth = headers.get("authorization");
   if (auth?.startsWith("Bearer ")) return auth.slice(7).trim();
+  return undefined;
+}
+
+/** A cookie's value (the UI's session, see sessions.ts). */
+export function cookieOf(headers: Headers, name: string): string | undefined {
   for (const part of (headers.get("cookie") ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k !== COOKIE) continue;
+    if (k !== name) continue;
     try {
       return decodeURIComponent(v.join("="));
     } catch {

@@ -15,13 +15,41 @@ import * as board from "./db.ts";
  */
 
 let key: Buffer | null = null;
+let boardSecret: string | null = null;
 const cache = new Map<string, Record<string, string> | null>();
+let secrets: string[] | null = null;
+
+/**
+ * Every secret the board knows by value: its token, each saved credential's values and the notification webhook. What
+ * the board shows or exports (findings, the audit log) has them taken out, whatever shape they have.
+ */
+export function knownSecrets(): string[] {
+  if (secrets) return secrets;
+  const out = new Set<string>();
+  if (boardSecret) out.add(boardSecret);
+  const rows = board.db.prepare("SELECT key FROM settings WHERE key LIKE 'credential:%'").all() as { key: string }[];
+  for (const r of rows) for (const v of Object.values(read(r.key.slice("credential:".length)) ?? {})) out.add(v);
+  const n = board.db.prepare("SELECT value FROM settings WHERE key = 'notifications'").get() as { value: string } | undefined;
+  try {
+    const url = n && (JSON.parse(n.value) as { webhook_url?: unknown }).webhook_url;
+    if (typeof url === "string") out.add(url);
+  } catch {}
+  // long ones first, so a key that contains a shorter one is taken out whole; short values would redact ordinary words
+  secrets = [...out].filter((v) => typeof v === "string" && v.length >= 12).sort((a, b) => b.length - a.length);
+  return secrets;
+}
+/** After a secret changes: knownSecrets reads them again. */
+export const forgetSecrets = () => {
+  secrets = null;
+};
 
 /** Unlocks the store with the board token. The server does this when it starts. */
 export function unlock(boardToken: string) {
   if (boardToken.length < 16) throw new Error("the board token is too short to derive a key from");
   key = Buffer.from(hkdfSync("sha256", boardToken, "goatboard", "credentials v1", 32));
+  boardSecret = boardToken;
   cache.clear();
+  secrets = null;
 }
 
 const row = (name: string) => `credential:${name}`;
@@ -59,6 +87,7 @@ export function save(name: string, value: Record<string, string>) {
     .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
     .run(row(name), JSON.stringify(sealed));
   cache.set(name, { ...value });
+  secrets = null;
   board.emit("credentials.updated", "human", null, { name, saved: true });
 }
 
@@ -90,6 +119,7 @@ export function status(name: string): "saved" | "unreadable" | null {
 export function remove(name: string) {
   board.db.prepare("DELETE FROM settings WHERE key = ?").run(row(name));
   cache.delete(name);
+  secrets = null;
   board.emit("credentials.updated", "human", null, { name, saved: false });
 }
 

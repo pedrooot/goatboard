@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { TOKEN_FILE } from "./auth.ts";
@@ -16,6 +16,61 @@ const print = console.log;
 console.log = (...args: unknown[]) => print(...args.map((a) => (typeof a === "string" ? terminalSafe(a) : a)));
 
 const BASE = process.env.BOARD_URL ?? "http://localhost:7777";
+/**
+ * The token goes only to this machine, or over https: in plain http to another machine anyone on the way would read
+ * it. BOARD_INSECURE=1 sends it anyway (a network you trust, such as a VPN).
+ */
+function checkBase() {
+  let u: URL;
+  try {
+    u = new URL(BASE);
+  } catch {
+    die(`BOARD_URL is not a URL: ${BASE}`);
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(u.hostname) || u.hostname.endsWith(".localhost");
+  if (u.protocol !== "https:" && !local && process.env.BOARD_INSECURE !== "1")
+    die(`${BASE} is plain http to another machine: the token would travel in the clear. Use https, or set BOARD_INSECURE=1`);
+}
+/** A request to the board with the token; a redirect is refused, so the token never follows one somewhere else. */
+function send(path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+  checkBase();
+  return fetch(BASE + path, { ...init, redirect: "error", headers: { ...init.headers, authorization: `Bearer ${TOKEN}` } });
+}
+const download = (path: string) => send(path).catch(() => die(`cannot reach ${BASE} — is the server running?`));
+/** The most the CLI writes from one download. */
+const MAX_DOWNLOAD = 256 * 1024 * 1024;
+
+/**
+ * Writes a downloaded file: never over one that is there (or through a link), readable by its owner only; with
+ * --force over an old one, through a new file renamed in its place.
+ */
+function writeOut(path: string, body: Buffer) {
+  if (body.length > MAX_DOWNLOAD) die(`the board sent more than ${MAX_DOWNLOAD} bytes: not written`);
+  const target = o.force ? `${path}.tmp-${process.pid}` : path;
+  let fd: number;
+  try {
+    fd = openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") die(`${path} exists: pick another name, or add --force to replace it`);
+    die(`cannot write ${path}: ${(e as Error).message}`);
+  }
+  try {
+    writeSync(fd, body);
+  } finally {
+    closeSync(fd);
+  }
+  if (target !== path) {
+    try {
+      renameSync(target, path);
+    } catch (e) {
+      unlinkSync(target);
+      die(`cannot write ${path}: ${(e as Error).message}`);
+    }
+  }
+  console.log(`wrote ${path}`);
+}
+/** Text for the terminal, made safe there like every printed line; for a pipe or a file, as it came. */
+const writeText = (body: Buffer) => process.stdout.write(process.stdout.isTTY ? terminalSafe(body.toString("utf8")) : body);
 const AS = process.env.BOARD_AS ?? "human";
 /** The board token the server wrote when it first started; BOARD_TOKEN overrides it. */
 const TOKEN = process.env.BOARD_TOKEN ?? (existsSync(TOKEN_FILE) ? readFileSync(TOKEN_FILE, "utf8").trim() : "");
@@ -23,9 +78,9 @@ const TOKEN = process.env.BOARD_TOKEN ?? (existsSync(TOKEN_FILE) ? readFileSync(
 async function api(method: string, path: string, body?: unknown, as = AS) {
   let res: Response;
   try {
-    res = await fetch(BASE + path, {
+    res = await send(path, {
       method,
-      headers: { "content-type": "application/json", "x-actor": as, authorization: `Bearer ${TOKEN}` },
+      headers: { "content-type": "application/json", "x-actor": as },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -39,7 +94,8 @@ async function api(method: string, path: string, body?: unknown, as = AS) {
 }
 
 function die(msg: string): never {
-  console.error(`error: ${msg}`);
+  // a server's error message can carry an agent's text
+  console.error(`error: ${terminalSafe(msg)}`);
   process.exit(1);
 }
 
@@ -114,6 +170,7 @@ const HELP = `board — agent task board CLI
                                           --since/--until, YYYY-MM-DD (default the last 30 days)
   board reports                           saved reports (recurring ones and those saved from the board)
   board reports get <id> [-o file] | rm <id>
+                                          -o never replaces a file (add --force) and writes it readable by you only
   board sla [critical=7 high=30 … | reset] how long a finding may stay open, by severity (none: no SLA)
   board sla -l <label> [critical=3 … | reset]  a label's own SLAs (a client's): the strictest label wins
   board audit [--since date] [--until date] [--no-tools] > audit.jsonl
@@ -164,6 +221,7 @@ const { values: o, positionals } = parseArgs({
     todo: { type: "boolean" },
     "min-severity": { type: "string" },
     output: { type: "string", short: "o" },
+    force: { type: "boolean" },
     lang: { type: "string" },
     limit: { type: "string" },
     state: { type: "string" },
@@ -331,17 +389,14 @@ switch (cmd) {
       if (o["min-severity"]) q.set("min_severity", o["min-severity"]);
       if (o.workdir) q.set("workdir", resolve(o.workdir));
       if (o.label?.length) q.set("label", o.label.join(","));
-      const res = await fetch(`${BASE}/api/findings/csv?${q}`, { headers: { authorization: `Bearer ${TOKEN}` } }).catch(() =>
-        die(`cannot reach ${BASE} — is the server running?`),
-      );
+      const res = await download(`/api/findings/csv?${q}`);
       if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
       const body = Buffer.from(await res.arrayBuffer());
       if (!o.output) {
-        process.stdout.write(body);
+        writeText(body);
         break;
       }
-      writeFileSync(o.output, body);
-      console.log(`wrote ${o.output}`);
+      writeOut(o.output, body);
       break;
     }
     const rows = await api("GET", `/api/findings?${q}`);
@@ -381,9 +436,7 @@ switch (cmd) {
     if (o.since) q.set("since", o.since);
     if (o.until) q.set("until", o.until);
     if (o["no-tools"]) q.set("tools", "false");
-    const res = await fetch(`${BASE}/api/audit?${q}`, { headers: { authorization: `Bearer ${TOKEN}` } }).catch(() =>
-      die(`cannot reach ${BASE} — is the server running?`),
-    );
+    const res = await download(`/api/audit?${q}`);
     if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
     process.stdout.write(await res.text());
     break;
@@ -400,17 +453,13 @@ switch (cmd) {
       ["lang", o.lang],
     ] as const)
       if (v) q.set(k, v);
-    const res = await fetch(`${BASE}/api/findings/report?${q}`, { headers: { authorization: `Bearer ${TOKEN}` } }).catch(() =>
-      die(`cannot reach ${BASE} — is the server running?`),
-    );
+    const res = await download(`/api/findings/report?${q}`);
     if (res.status === 401) die(`not signed in: start the server once so it writes ${TOKEN_FILE}, or set BOARD_TOKEN`);
     if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
     const body = Buffer.from(await res.arrayBuffer());
-    if (o.output) {
-      writeFileSync(o.output, body);
-      console.log(`wrote ${o.output}`);
-    } else if (format === "pdf" && process.stdout.isTTY) die("a PDF is not for the terminal: give -o report.pdf, or redirect the output");
-    else process.stdout.write(body);
+    if (o.output) writeOut(o.output, body);
+    else if (format === "pdf" && process.stdout.isTTY) die("a PDF is not for the terminal: give -o report.pdf, or redirect the output");
+    else writeText(body);
     break;
   }
   case "devin": {
@@ -503,16 +552,15 @@ switch (cmd) {
       break;
     }
     if (sub === "get" && ref) {
-      const res = await fetch(`${BASE}/api/reports/${ref}`, { headers: { authorization: `Bearer ${TOKEN}` } }).catch(() =>
-        die(`cannot reach ${BASE} — is the server running?`),
-      );
+      if (!/^\d+$/.test(ref)) die("a report's id is a number: see `board reports`");
+      const res = await download(`/api/reports/${ref}`);
       if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
-      // only a bare file name from the server, never a path
-      const given = res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1];
-      const name = given && /^[\w.-]+$/.test(given) && !given.startsWith(".") ? given : `report-${ref}`;
-      const out = o.output ?? name;
-      writeFileSync(out, Buffer.from(await res.arrayBuffer()));
-      console.log(`wrote ${out}`);
+      // the name is the board's own, never one the server sends: report-<id>.<a known extension>
+      const given = res.headers
+        .get("content-disposition")
+        ?.match(/\.(pdf|html|md|json|csv)"?\s*$/i)?.[1]
+        ?.toLowerCase();
+      writeOut(o.output ?? `report-${ref}${given ? `.${given}` : ""}`, Buffer.from(await res.arrayBuffer()));
       break;
     }
     if (sub) die("board reports [get <id> [-o file] | rm <id>]");
@@ -655,7 +703,7 @@ switch (cmd) {
   }
   case "url": {
     if (!TOKEN) die(`no board token yet: start the server once so it writes ${TOKEN_FILE}`);
-    console.log(`${BASE}/?token=${TOKEN}`);
+    console.log(`${BASE}/#token=${TOKEN}`);
     break;
   }
   default:

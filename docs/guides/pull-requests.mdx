@@ -50,8 +50,12 @@ and:
 2. **Checks the files it changes.** A branch that changes CI is never pushed: `.github/workflows/` or
    `.github/actions/`, and `.gitlab-ci.yml`, `.gitlab/` or a file the default branch's `.gitlab-ci.yml` includes with
    `include: local`. A workflow or pipeline on a pushed branch runs with the repository's secrets, so an agent's change
-   to one could read them. Both forges' files are protected whatever the remote, since a repository can be mirrored. The
-   board says so in the thread, mentioning `@human`, and you push it yourself after reading it.
+   to one could read them. The same goes for the other CI systems' files (`.circleci/`, `azure-pipelines.yml`,
+   `Jenkinsfile`, `.buildkite/`, `.travis.yml`, `bitbucket-pipelines.yml`, `.drone.yml`, `cloudbuild.yaml` and others)
+   and for what runs on your machine: agents' settings (`.claude/`, `.cursor/`, `.gemini/`, `.opencode/`, `.codex/`,
+   `.mcp.json`, `.github/copilot/`, `.github/hooks/`, `.github/mcp.json`), git hooks (`.husky/`, `.githooks/`),
+   `.envrc`, `CODEOWNERS` and `.gitmodules`. All of them are protected whatever the remote, since a repository can be
+   mirrored. The board says so in the thread, mentioning `@human`, and you push it yourself after reading it.
 3. **Pushes** `board/task-N` to `origin`. Never forced: if the remote branch has commits the local one lacks, git
    refuses, and the board tells you in the thread.
 4. **Opens the pull request** if the branch has none, with the top-level task's title, and its description as the
@@ -169,7 +173,9 @@ comments per task; the rest come on the next one. `POST /api/tasks/:id/pr/feedba
 <Note>
   **Only people who may push are heard.** On a public repository anyone can comment, and a comment that reached an
   agent could steer it. On GitHub only the repository's owner, members and collaborators count (the author
-  association GitHub gives each comment); on GitLab, project members with the Developer role or more. Other comments,
+  association GitHub gives each comment), and of those only people whose permission on the repository is write,
+  maintain or admin (the board asks GitHub, and remembers the answer for an hour): an organization member who may only
+  read is not heard; on GitLab, project members with the Developer role or more. Other comments,
   bots included, are left on the pull request for you to read. What is quoted is cleaned: secrets of a known shape are
   replaced, invisible characters are taken out, and `@` names inside it are not mentions, so a log or a comment cannot
   wake an agent or put a task in **Needs you**.

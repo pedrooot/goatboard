@@ -4,9 +4,10 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import * as board from "./db.ts";
-import { CI_FILES, ciIncludes, gitlabForge, isGitlabHost, LOG_CHECKS, type PrFeedback, parseRemote, tail } from "./gitlab.ts";
+import { AGENT_CONFIG_FILES, CI_FILES, ciIncludes, gitlabForge, isGitlabHost, LOG_CHECKS, type PrFeedback, parseRemote, tail } from "./gitlab.ts";
 import { HOME } from "./paths.ts";
 import { isMirror, localPath } from "./remote.ts";
+import { pinWorktree } from "./worktree.ts";
 
 /**
  * Pull requests (merge requests on GitLab) for the board's branches. Agents never push or call GitHub or GitLab
@@ -34,7 +35,7 @@ const WORKTREES = join(HOME, ".worktrees");
  * Files a pushed branch may not change: a GitHub workflow or a GitLab pipeline on a pushed branch runs with the
  * repository's secrets. Both forges' files, whatever the remote: a repository may be mirrored on both.
  */
-const PROTECTED = CI_FILES;
+const PROTECTED = [...CI_FILES, ...AGENT_CONFIG_FILES];
 
 /**
  * Variables that point git at one repository whatever its cwd (set, for example, while a git hook runs): the board
@@ -143,7 +144,7 @@ function serverForge(url: string) {
   };
 }
 
-/** Who may push to the repository, as GitHub tells it: only their comments reach an agent. */
+/** Who may be someone that pushes, as GitHub tells it: then canPush asks GitHub for their permission. */
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const REVIEW_STATES: Record<string, PrFeedback["reviews"][number]["state"]> = {
   APPROVED: "approved",
@@ -224,7 +225,25 @@ async function githubFeedback(repo: string, n: number): Promise<PrFeedback> {
       );
     out.failed.push({ name: c.name, url: c.link || null, log });
   }
+  // an organization member or a read-only collaborator is not someone who may push: ask GitHub for each one's permission
+  const allowed = new Map<string, boolean>();
+  for (const login of new Set([...out.reviews, ...out.comments].filter((x) => x.trusted).map((x) => x.author)))
+    allowed.set(login, await canPush(repo, login));
+  for (const x of [...out.reviews, ...out.comments]) if (x.trusted) x.trusted = allowed.get(x.author) === true;
   return out;
+}
+
+/** Whether a person may push to the repository (write, maintain or admin), as GitHub says; remembered for an hour. */
+const pushers = new Map<string, { ok: boolean; at: number }>();
+async function canPush(repo: string, login: string): Promise<boolean> {
+  if (!/^[A-Za-z0-9-]{1,39}(\[bot\])?$/.test(login)) return false;
+  const key = `${repo}\0${login}`;
+  const hit = pushers.get(key);
+  if (hit && Date.now() - hit.at < 3_600_000) return hit.ok;
+  const permission = await gh(repo, ["api", `repos/{owner}/{repo}/collaborators/${login}/permission`, "--jq", ".permission"]).catch(() => "");
+  const ok = ["admin", "maintain", "write"].includes(permission.trim());
+  pushers.set(key, { ok, at: Date.now() });
+  return ok;
 }
 
 function githubForge() {
@@ -361,7 +380,7 @@ async function sync(rootId: number): Promise<Pr | null> {
     const blocked = protectedFiles(await changedFiles(repo, base, sha), await ciPatterns(repo, base));
     if (blocked.length) {
       say(
-        `@human the board will not push ${branch}: it changes ${blocked.join(", ")}. A CI workflow or pipeline on a pushed branch runs with the repository's secrets, so push it yourself after reading it.`,
+        `@human the board will not push ${branch}: it changes ${blocked.join(", ")}. A CI workflow or pipeline on a pushed branch runs with the repository's secrets, and agent settings, git hooks and .envrc run on your machine and in every later run, so push it yourself after reading it.`,
       );
       return null;
     }
@@ -433,7 +452,7 @@ export function checkMergeRequest(taskId: number, agent: string, opts: { trusted
  * person approves (ask mode; the person's own request counts as approval) and the pull request's checks pass.
  * The commit merged is the one the branch points at now: the one that was reviewed.
  */
-export async function requestMerge(taskId: number, agent: string, opts: { trusted: boolean }, note?: string) {
+export async function requestMerge(taskId: number, agent: string, opts: { trusted: boolean; expect?: string | null }, note?: string) {
   const { t, tree } = checkMergeRequest(taskId, agent, opts);
   const open = tree.filter((id) => id !== taskId && board.getTask(id).status !== "done");
   if (open.length) throw new board.BoardError(`subtasks not done yet: ${open.map((id) => `#${id}`).join(", ")}`, 409);
@@ -447,7 +466,16 @@ export async function requestMerge(taskId: number, agent: string, opts: { truste
   } catch {
     throw new board.BoardError(`${branch} does not exist`, 409);
   }
+  if (opts.expect && sha !== opts.expect)
+    throw new board.BoardError(`${branch} moved to ${short(sha)} after the review of ${short(opts.expect)}: it needs a new review`, 409);
   const wt = worktreeOf(t);
+  if (wt && existsSync(wt)) {
+    try {
+      pinWorktree(repo, wt);
+    } catch (e) {
+      throw new board.BoardError(`the task's worktree is not a worktree of ${repo} any more: ${(e as Error).message}`, 409);
+    }
+  }
   if (wt && existsSync(wt) && (await git(wt, ["status", "--porcelain"])))
     throw new board.BoardError(`the worktree has uncommitted changes: commit or discard them first (${wt})`, 409);
 

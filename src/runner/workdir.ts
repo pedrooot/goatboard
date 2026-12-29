@@ -3,7 +3,22 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import * as board from "../db.ts";
 import { ensureMirror, isRemote } from "../remote.ts";
+import { pinWorktree } from "../worktree.ts";
 import { git, ROOT } from "./shared.ts";
+
+/** Each worktree the runner prepared, and its repository: to pin it back after a run (worktree.ts). */
+const repoOfWorktree = new Map<string, string>();
+
+/** Puts a worktree's links to its repository back, if a run moved them; returns what it put back. */
+export function repinWorktree(dir: string): string[] {
+  const repo = repoOfWorktree.get(dir);
+  if (!repo) return [];
+  try {
+    return pinWorktree(repo, dir);
+  } catch {
+    return [];
+  }
+}
 
 const WORKTREES = join(ROOT, ".worktrees");
 const WORKSPACES = join(ROOT, "workspaces");
@@ -48,6 +63,9 @@ export function prepareWorkdir(task: board.Task): string {
   const dir = join(WORKTREES, `${basename(abs)}-task-${root.id}`);
   const base = baseRef(abs);
   if (existsSync(dir)) {
+    repoOfWorktree.set(dir, abs);
+    // before any git command in it: a run may have pointed it at a git folder of its own
+    pinWorktree(abs, dir);
     // a run already working in it must not see its files change under it
     if (base && !board.listRuns({ status: "running" }).some((r) => r.workdir === dir)) catchUp(dir, base);
     return dir;
@@ -63,6 +81,7 @@ export function prepareWorkdir(task: board.Task): string {
   git(["-C", abs, "worktree", "add", ...(branchExists ? [dir, branch] : ["--no-track", "-b", branch, dir, ...(base ? [base] : [])])], {
     stdio: "pipe",
   });
+  repoOfWorktree.set(dir, abs);
   if (branchExists && base) catchUp(dir, base);
   return dir;
 }

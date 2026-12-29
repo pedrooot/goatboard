@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 import * as board from "./db.ts";
 import { gateSettings, sensitiveFiles } from "./gate.ts";
 import { branchOf, GIT_REPO_VARS, repoOf, rootOf, worktreeOf } from "./github.ts";
+import { pinWorktree } from "./worktree.ts";
 
 const exec = promisify(execFile);
 
@@ -241,6 +242,7 @@ export async function taskDiff(taskId: number): Promise<TaskDiff | null> {
   let uncommitted = 0;
   if (wt && existsSync(wt)) {
     try {
+      if (repo) pinWorktree(repo, wt);
       uncommitted = (await git(wt, ["status", "--porcelain", "-z", "--untracked-files=normal"])).split("\0").filter(Boolean).length;
     } catch {
       // not a worktree any more

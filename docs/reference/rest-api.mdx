@@ -245,6 +245,7 @@ See [Notifications](/guides/notifications).
 | Method | Path | |
 |---|---|---|
 | `GET` | `/api/health` | `{ "ok": true }`. Needs no token. |
-| `POST` | `/api/session` | `{ "token": "<board token>" }`. Signs a browser in: sets the `HttpOnly` cookie the UI uses. `401` with a wrong token. Needs no token. |
+| `POST` | `/api/session` | `{ "token": "<board token>" }`. Signs a browser in: sets the `HttpOnly` session cookie the UI uses (`board_session_<port>`, `__Host-` over HTTPS, 30 days), with a random session secret, never the token. `401` with a wrong token, `429` after 30 wrong tokens in a minute. Needs no token. |
 | `GET` | `/api/session` | `{ "ok": true }` when the request is signed in, `401` otherwise. |
+| `DELETE` | `/api/session` | Signs this browser out; with `?all=1`, every browser. Answers `{ ok, ended }`. |
 | any | `/mcp` | The MCP endpoint for agents. See [MCP tools](/reference/mcp-tools). |

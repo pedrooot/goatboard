@@ -161,8 +161,10 @@ Installed from npm, the board runs the compiled `dist/` and keeps its state in
 package's files, try the package for real:
 
 ```bash
-npm pack && npm i -g --prefix /tmp/gb ./goatboard-*.tgz
-HOME=/tmp/gb-home PORT=7798 /tmp/gb/bin/goatboard
+# folders of your own (mktemp), not fixed names in /tmp that another account could make first
+gb=$(mktemp -d) && home=$(mktemp -d)
+npm pack && npm i -g --prefix "$gb" ./goatboard-*.tgz
+HOME="$home" PORT=7798 "$gb/bin/goatboard"
 ```
 
 ## Continuous integration

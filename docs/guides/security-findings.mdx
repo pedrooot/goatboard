@@ -130,6 +130,11 @@ as honest as the agent, the board limits what it can do:
 - **At most 50 new tasks** per import, the most severe first.
 - **It never verifies a fix.** A report proves what it contains, not what it leaves out, so a finding missing from an
   agent's scan stays *fixed*, not *verified*. Only your own imports verify.
+- **It leaves known findings alone.** A finding the board already has is not reopened, relabeled or changed by an
+  agent's report; only your own imports do that.
+- **Only the scanners it runs.** SARIF, trufflehog, OCSF and Nuclei reports. Devin's and GitHub's findings come
+  through the board itself, with your keys.
+- **A budget.** An agent creates at most 100 tasks an hour, findings included.
 - **It is on the record.** The agent's note in the task's thread lists the tasks it created or reopened, and the
   [audit log](/guides/audit-and-metrics) names it as the importer.
 

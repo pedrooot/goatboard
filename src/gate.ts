@@ -68,6 +68,28 @@ export const DEFAULT_SENSITIVE_PATHS = [
   "**/.codex/**",
   "**/.cursor/**",
   "**/.devcontainer/**",
+  // what runs on the person's machine or in CI when they open, build or commit the code
+  "**/.husky/**",
+  "**/.githooks/**",
+  "**/.envrc",
+  "**/.vscode/**",
+  "**/.npmrc",
+  "**/.yarnrc*",
+  "**/makefile",
+  "**/.pre-commit-config.yaml",
+  ".gitmodules",
+  "**/.gitattributes",
+  "**/conftest.py",
+  "**/setup.py",
+  "**/codeowners",
+  ".circleci/**",
+  "**/azure-pipelines*.y*ml",
+  "**/jenkinsfile",
+  ".buildkite/**",
+  "**/.travis.yml",
+  "**/bitbucket-pipelines.yml",
+  "**/.drone.yml",
+  "**/cloudbuild.y*ml",
 ];
 
 export interface GateSettings {
@@ -175,8 +197,18 @@ function changedOnBranch(root: board.Task): string[] | null {
   const dir = repoDir(root);
   if (!dir || !branchHead(root.id)) return null;
   try {
-    const out = gitIn(dir, ["diff", "-z", "--no-renames", "--name-only", `HEAD...refs/heads/board/task-${root.id}`, "--"]);
-    return out.split("\0").filter(Boolean);
+    // against what it is merged into (the remote's default branch) and against the checkout, together: a checkout that
+    // already has the branch's commits must not hide them
+    const bases = ["HEAD"];
+    try {
+      const remote = gitIn(dir, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", "refs/remotes/origin/HEAD"]).trim();
+      if (remote) bases.unshift(remote);
+    } catch {}
+    const files = new Set<string>();
+    for (const base of bases)
+      for (const f of gitIn(dir, ["diff", "-z", "--no-renames", "--name-only", `${base}...refs/heads/board/task-${root.id}`, "--"]).split("\0"))
+        if (f) files.add(f);
+    return [...files];
   } catch {
     return [UNKNOWN_CHANGES];
   }
@@ -204,7 +236,8 @@ export function checkGate(taskId: number) {
 /** The sensitive files a task's branch changes now, for a task the gate applies to; null when it does not apply. */
 function sensitiveNow(t: board.Task): string[] | null {
   const { security_gate, sensitive_paths } = gateSettings();
-  if (!security_gate || t.parent_id || board.getTask(t.id).finding) return null;
+  // a finding's fix is reviewed by a security reviewer already, when there is one; without one it is gated like the rest
+  if (!security_gate || t.parent_id || (board.getTask(t.id).finding && anySecurityReviewer())) return null;
   const changed = changedOnBranch(t);
   if (!changed) return null;
   return changed.includes(UNKNOWN_CHANGES) ? [UNKNOWN_CHANGES] : sensitiveFiles(changed, sensitive_paths);
@@ -297,11 +330,16 @@ export function startReview(taskId: number) {
  * Before an agent's done or merge request: refused when the branch moved since its review started (a commit by the
  * reviewer itself, or by another run meanwhile), and the task goes back to the queue for a fresh review.
  */
-export function checkReviewed(taskId: number, agent: string) {
+export function checkReviewed(taskId: number, agent: string): string | null {
   const t = board.getTask(taskId) as board.Task;
-  if (t.parent_id || !t.review_sha) return;
+  if (t.parent_id) return null;
   const head = branchHead(taskId);
-  if (head === t.review_sha) return;
+  // no review started on a branch: the approval is for nothing anyone looked at
+  if (!t.review_sha) {
+    if (!head) return null;
+    throw new board.BoardError(`claim task ${taskId} for review first (claim_task with from: "review"), then approve what you reviewed`, 409);
+  }
+  if (head === t.review_sha) return head;
   board.db.prepare("UPDATE tasks SET claimed_by = NULL, lease_until = NULL, review_sha = NULL, updated_at = ? WHERE id = ?").run(Date.now(), taskId);
   board.addMessage(
     taskId,

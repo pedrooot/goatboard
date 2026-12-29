@@ -1,5 +1,5 @@
 import { type AgentConfig, sandboxFor } from "../../agents.ts";
-import { clip, commandText, commitDirs, type LogLine, withRolePrompt } from "../shared.ts";
+import { clip, commandText, commitDirs, type LogLine, toolInput, withRolePrompt } from "../shared.ts";
 import type { EngineDef, Usage } from "./types.ts";
 
 /**
@@ -31,9 +31,10 @@ export function codexCommand(agent: AgentConfig, prompt: string, workdir: string
   // a worktree's commits go to the main repository's .git, outside the workdir: only the parts a commit needs
   if (sandbox === "workspace-write") for (const d of gitDirs) args.push("--add-dir", d);
   if (agent.model) args.push("--model", agent.model);
-  // codex has no separate system prompt flag: the role prompt goes first; after --, so it is never read as an option
-  args.push("--", withRolePrompt(agent.prompt, prompt));
-  return { bin: "codex", args, sandbox };
+  // codex has no separate system prompt flag: the role prompt goes first. `-` reads it from stdin (Launch.stdin), out
+  // of the command line that every account on the machine can list
+  args.push("-");
+  return { bin: "codex", args, sandbox, stdin: withRolePrompt(agent.prompt, prompt) };
 }
 
 /** Codex `exec --json` events. Returns undefined for lines that are not Codex events. */
@@ -50,7 +51,7 @@ export function parseCodex(j: any): LogLine | null | undefined {
     case "item.started":
       if (it.type === "command_execution") return { kind: "tool", text: `$ ${clip(commandText(it.command))}` };
       if (it.type === "mcp_tool_call")
-        return { kind: "tool", text: `${it.server === "board" ? "board" : it.server}.${it.tool} ${clip(JSON.stringify(it.arguments ?? {}))}` };
+        return { kind: "tool", text: `${it.server === "board" ? "board" : it.server}.${it.tool} ${toolInput(String(it.tool ?? ""), it.arguments)}` };
       if (it.type === "web_search") return { kind: "tool", text: `web_search ${clip(String(it.query ?? ""))}` };
       return null;
     case "item.completed":
@@ -90,6 +91,7 @@ export const codex: EngineDef = {
     return {
       bin: cmd.bin,
       args: cmd.args,
+      stdin: cmd.stdin,
       // codex sends this as `Authorization: Bearer …` to the board (bearer_token_env_var): kept out of argv
       env: { [CODEX_TOKEN_ENV]: ctx.token },
       start: { type: "board.start", engine: "codex", model: agent.model ?? null, sandbox: cmd.sandbox },

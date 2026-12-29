@@ -24,6 +24,11 @@ export interface Launch {
   bin: string;
   args: string[];
   env?: Record<string, string>;
+  /**
+   * The prompt, when the engine reads it from its standard input: there no other account on the machine sees it, as
+   * it would in the command line (`ps`). Engines that cannot read it from there get it as an argument.
+   */
+  stdin?: string;
   /** a first line for the run's log, saying how the engine was started; Claude Code writes its own */
   start?: Record<string, unknown>;
   /** files and folders made for this run only (its MCP config, its home), removed when it ends */

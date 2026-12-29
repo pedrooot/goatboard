@@ -119,8 +119,15 @@ export function wrap(text: string, width: number, size: number, font: Font | boo
       // a word wider than the line is cut
       let w = word;
       while (textWidth(w, size, font) > width && w.length > 1) {
-        let n = w.length - 1;
-        while (n > 1 && textWidth(w.slice(0, n), size, font) > width) n--;
+        // the longest start that fits, found by halving: a long word costs log(n) measures, not n
+        let lo = 1;
+        let hi = w.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (textWidth(w.slice(0, mid), size, font) <= width) lo = mid;
+          else hi = mid - 1;
+        }
+        let n = lo;
         // a path or a URL reads better cut after a / (or : . -) than in the middle of a name
         const soft = Math.max(...[..."/:.-"].map((c) => w.lastIndexOf(c, n - 1)));
         if (soft >= n / 2) n = soft + 1;

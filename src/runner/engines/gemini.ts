@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentConfig } from "../../agents.ts";
-import { clip, LOG_DIR, type LogLine, str, TOKEN_PATH, withRolePrompt } from "../shared.ts";
+import { clip, DB_PATH, LOG_DIR, type LogLine, riskySettings, str, TOKEN_PATH, toolInput, withRolePrompt } from "../shared.ts";
 import type { EngineDef, Usage } from "./types.ts";
 
 /** The agent's permission mode as Gemini CLI's approval mode. yolo is never used, like bypassPermissions. */
@@ -43,7 +43,7 @@ export function geminiPolicy(agent: Pick<AgentConfig, "allowed_tools">, tokenFil
     },
     {
       toolName: ["read_file", "read_many_files", "grep_search", "glob", "list_directory"],
-      argsPattern: `${regexEscape(tokenFile)}|${regexEscape(logDir)}`,
+      argsPattern: `${regexEscape(tokenFile)}|${regexEscape(logDir)}|${regexEscape(DB_PATH)}`,
       decision: "deny",
       priority: 999,
       denyMessage: "The board token and run logs are not for agents.",
@@ -150,7 +150,7 @@ export function parseGemini(j: any): LogLine | null | undefined {
     case "tool_use": {
       const name = str(j.tool_name);
       if (name === "run_shell_command") return { kind: "tool", text: `$ ${clip(str(j.parameters?.command))}` };
-      return { kind: "tool", text: `${name.replace(/^mcp_board_/, "board.")} ${clip(JSON.stringify(j.parameters ?? {}))}` };
+      return { kind: "tool", text: `${name.replace(/^mcp_board_/, "board.")} ${toolInput(name, j.parameters)}` };
     }
     case "tool_result":
       return j.status === "error" ? { kind: "error", text: clip(str(j.error?.message) || str(j.output) || "tool failed", 500) } : null;
@@ -181,6 +181,18 @@ export const gemini: EngineDef = {
   label: "Gemini CLI",
   /** What gemini needs on top: its own settings (GEMINI_API_KEY, GEMINI_MODEL…) and Google Cloud's (Vertex AI, ADC). */
   envPrefixes: ["GEMINI_", "GOOGLE_"],
+  // the workspace is trusted (below), so Gemini CLI loads its .gemini/settings.json: one that runs commands gets no run
+  blockers: (workdir) =>
+    riskySettings(workdir, ".gemini/settings.json", [
+      "hooks",
+      "hooksConfig",
+      "mcpServers",
+      "tools.discoveryCommand",
+      "tools.callCommand",
+      "tools.sandbox",
+      "policyPaths",
+      "advanced.bugCommand",
+    ]),
   // a home and a policy of its own for this run, removed when it ends
   prepare(agent, prompt, ctx) {
     const dir = join(LOG_DIR, `gemini-run-${ctx.runId}`);

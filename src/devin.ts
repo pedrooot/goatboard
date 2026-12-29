@@ -66,7 +66,8 @@ async function request<T>(to: { key: string; org: string }, method: string, path
       reason = j.detail?.toString?.() ?? j.message ?? j.error ?? text;
     } catch {}
     throw new DevinError(
-      `Devin answered ${res.status}: ${clean(String(reason), 200).split(to.key).join("…") || res.statusText}`,
+      // the key out first: clean() could cut or change it, and then it would no longer be found
+      `Devin answered ${res.status}: ${clean(String(reason).split(to.key).join("…"), 200) || res.statusText}`,
       res.status === 404 ? 404 : res.status === 409 ? 409 : 502,
     );
   }

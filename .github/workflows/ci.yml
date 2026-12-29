@@ -107,6 +107,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # Codecov's upload proves where it comes from with GitHub's OIDC token
+      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,7 +149,8 @@ jobs:
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./lcov.info
-          token: ${{ secrets.CODECOV_TOKEN }}
+          # GitHub's OIDC token instead of a stored one: nothing to leak
+          use_oidc: true
           fail_ci_if_error: false
 
   build:

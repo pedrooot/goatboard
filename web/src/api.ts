@@ -451,6 +451,8 @@ export const api = {
   notifications: () => req<NotifySettings>("GET", "/api/notifications"),
   setNotifications: (p: { kinds?: Partial<Record<NotifyKind, boolean>>; webhook_url?: string | null }) =>
     req<NotifySettings>("PATCH", "/api/notifications", p),
+  /** signs every browser out, this one too */
+  endAllSessions: () => req<{ ok: boolean; ended: number }>("DELETE", "/api/session?all=1"),
   testNotification: () => req<{ ok: boolean; error?: string; skipped?: boolean }>("POST", "/api/notifications/test"),
   devin: () => req<DevinState>("GET", "/api/devin"),
   setDevinCredentials: (p: { api_key: string; org_id: string }) => req<DevinState>("PUT", "/api/devin/credentials", p),

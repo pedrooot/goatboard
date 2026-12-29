@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { chmodSync, closeSync, constants, existsSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { DB_FILE } from "./paths.ts";
 
@@ -97,6 +98,8 @@ export interface Run {
   summary: string | null;
   started_at: number;
   ended_at: number | null;
+  /** 1 when the run moved its task's branch */
+  moved?: number | null;
 }
 
 export interface Message {
@@ -122,10 +125,22 @@ const LEASE_MS = 10 * 60 * 1000;
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
 
+// the database holds the webhook, sealed credentials and every task's thread: its owner's only, made so before SQLite
+// opens it (and its -wal and -shm, which hold the same data) with whatever umask the process has
+if (DB_FILE !== ":memory:") {
+  for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) {
+    try {
+      // SQLite makes the -wal and -shm with the database's own mode
+      if (f === DB_FILE && !existsSync(f)) closeSync(openSync(f, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600));
+      else if (existsSync(f)) chmodSync(f, 0o600);
+    } catch {}
+  }
+}
 const db = new DatabaseSync(DB_FILE);
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
+  PRAGMA secure_delete = ON;
   CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
@@ -239,7 +254,8 @@ for (const c of ["sensitive TEXT", "approved_by TEXT", "sec_approved_by TEXT", "
   if (!cols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE tasks ADD COLUMN ${c}`);
 // what each run used, for the daily token limits (runner/settings.ts)
 const rcols = (db.prepare("PRAGMA table_info(runs)").all() as { name: string }[]).map((c) => c.name);
-for (const c of ["engine TEXT", "tokens_in INTEGER", "tokens_out INTEGER"])
+// moved: the run moved its task's branch (it committed), whatever its kind: its agent then counts as an author
+for (const c of ["engine TEXT", "tokens_in INTEGER", "tokens_out INTEGER", "moved INTEGER"])
   if (!rcols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE runs ADD COLUMN ${c}`);
 const fcols = (db.prepare("PRAGMA table_info(findings)").all() as { name: string }[]).map((c) => c.name);
 // where it was found, when its task was done, when a later scan no longer reported it (verified), when it went missing,
@@ -267,7 +283,18 @@ export function emit(type: string, actor: string, taskId: number | null, payload
   bus.emit("event", ev);
 }
 
+let depth = 0;
+/** One transaction; one inside another joins it (createTask inside an import). */
 function tx<T>(fn: () => T): T {
+  if (depth) return fn();
+  depth++;
+  try {
+    return outerTx(fn);
+  } finally {
+    depth--;
+  }
+}
+function outerTx<T>(fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
   try {
     const out = fn();
@@ -378,6 +405,7 @@ export interface NewTask {
 
 export function createTask(input: NewTask, actor = "human"): Task {
   if (!input.title?.trim()) throw new BoardError("title is required");
+  checkTitle(input.title);
   if (input.status && !STATUSES.includes(input.status)) throw new BoardError(`invalid status: ${input.status}`);
   checkType(input.type);
   // a subtask given no labels gets its parent's
@@ -477,10 +505,20 @@ export interface TaskPatch {
   labels?: string[];
 }
 
+/** The longest title: it is a line in lists, reports and PDFs, and its description has room for the rest. */
+export const MAX_TITLE = 300;
+function checkTitle(title: string) {
+  if (title.trim().length > MAX_TITLE) throw new BoardError(`a title is at most ${MAX_TITLE} characters: put the rest in the description`);
+}
+
 export function updateTask(id: number, patch: TaskPatch, actor = "human", note?: string): Task {
   if (patch.status && !STATUSES.includes(patch.status)) throw new BoardError(`invalid status: ${patch.status}`);
   if ("type" in patch && patch.type == null) throw new BoardError("type cannot be empty");
   checkType(patch.type);
+  if ("title" in patch) {
+    if (typeof patch.title !== "string" || !patch.title.trim()) throw new BoardError("title cannot be empty");
+    checkTitle(patch.title);
+  }
   const before = getTaskRow(id);
   if (!before) throw new BoardError(`task ${id} not found`, 404);
   const fields = (["title", "description", "status", "type", "assignee", "priority", "workdir"] as const).filter((k) => k in patch);
@@ -559,11 +597,14 @@ export function setMerge(id: number, m: { state: MergeState; by?: string; sha?: 
 /** Top-level tasks whose merge the person (or the auto mode) has approved. */
 export const approvedMerges = () => db.prepare("SELECT * FROM tasks WHERE merge_state = 'approved' ORDER BY merge_at").all() as unknown as Task[];
 
-/** Whether an agent has done work runs on any of these tasks: who built something does not merge it. */
+/**
+ * Whether an agent has written any of these tasks: a work run on them, or any run (a review, a mention) that moved
+ * their branch. Who built something does not merge it.
+ */
 export function workedOn(agent: string, taskIds: number[]) {
   if (!taskIds.length) return false;
   const row = db
-    .prepare(`SELECT 1 FROM runs WHERE agent = ? AND kind = 'work' AND task_id IN (${taskIds.map(() => "?").join(",")}) LIMIT 1`)
+    .prepare(`SELECT 1 FROM runs WHERE agent = ? AND (kind = 'work' OR moved = 1) AND task_id IN (${taskIds.map(() => "?").join(",")}) LIMIT 1`)
     .get(agent, ...taskIds);
   return !!row;
 }
@@ -864,7 +905,7 @@ export function createRun(r: {
 
 export function updateRun(
   id: number,
-  patch: Partial<Pick<Run, "pid" | "status" | "cost_usd" | "exit_code" | "summary" | "session_id" | "tokens_in" | "tokens_out">>,
+  patch: Partial<Pick<Run, "pid" | "status" | "cost_usd" | "exit_code" | "summary" | "session_id" | "tokens_in" | "tokens_out" | "moved">>,
 ) {
   const keys = Object.keys(patch) as (keyof typeof patch)[];
   if (!keys.length) return;

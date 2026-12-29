@@ -22,7 +22,8 @@ const ENV = {
 };
 
 /** owner/repo, as GitHub names it. */
-const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+// never `.` or `..` as either part: the name goes into API paths
+const REPO = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]{1,100}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 export const SOURCES = Object.keys(GITHUB_SOURCES) as GithubSource[];
 
 export class GithubAlertsError extends board.BoardError {}

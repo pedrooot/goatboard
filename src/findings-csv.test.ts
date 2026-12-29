@@ -153,7 +153,13 @@ describe("findings as CSV", () => {
     assert.equal(csv.csvCell(Number.NaN), "");
     assert.equal(csv.csvCell("plain"), "plain");
     assert.equal(csv.csvCell("a,b"), '"a,b"');
-    assert.equal(csv.csvCell("a,b", ";"), "a,b");
+    assert.equal(csv.csvCell("a,b", ";"), '"a,b"', "quoted whatever the delimiter: a spreadsheet may guess another");
+    assert.equal(csv.csvCell("a;b"), '"a;b"');
+    // every part that a spreadsheet could split off starts as text, not a formula; leading blanks hide none
+    assert.equal(csv.csvCell("ok,=HYPERLINK(1)"), `"ok,'=HYPERLINK(1)"`);
+    assert.equal(csv.csvCell("x;  +SUM(A1)"), `"x;  '+SUM(A1)"`);
+    assert.equal(csv.csvCell("  =1+1"), `"  '=1+1"`);
+    assert.equal(csv.csvCell("line\n@cmd"), `"line\n'@cmd"`);
     assert.equal(csv.csvCell(" padded"), '" padded"');
     assert.equal(csv.csvCell("-cmd|' /C calc'!A0"), "'-cmd|' /C calc'!A0");
   });

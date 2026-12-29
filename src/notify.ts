@@ -7,6 +7,7 @@
  * receives is the kind of notification, the task's id and title, who caused it and a link: no other task text.
  */
 
+import { forgetSecrets } from "./credentials.ts";
 import * as board from "./db.ts";
 import { clean } from "./findings.ts";
 
@@ -118,6 +119,7 @@ export function setNotifySettings(patch: { kinds?: Partial<Record<string, unknow
   }
   // the event (and so the audit log) records that a webhook is set and where it goes, never its URL
   board.setSetting(KEY, s, { kinds: s.kinds, webhook: s.webhook_url ? maskUrl(s.webhook_url) : null });
+  forgetSecrets();
   return getNotifySettings();
 }
 
@@ -211,10 +213,13 @@ export function classify(ev: board.BoardEvent): Notification | null {
 /** Slack reads <, > and & as markup (links, @channel): text from the board is escaped. */
 const slackEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+/** Discord reads markdown: a task title must not become a link, a spoiler or a heading. */
+const discordEscape = (s: string) => s.replace(/[\\*_~`|>#[\]()<-]/g, "\\$&");
+
 export function webhookBody(format: WebhookFormat, n: Notification): unknown {
   if (format === "slack") return { text: `${slackEscape(n.text)} <${n.url}|Open in GoatBoard>` };
   // no mention of anyone, whatever the text says
-  if (format === "discord") return { content: `${n.text}\n<${n.url}>`, allowed_mentions: { parse: [] } };
+  if (format === "discord") return { content: `${discordEscape(n.text)}\n<${n.url}>`, allowed_mentions: { parse: [] } };
   return { ...n, source: "goatboard" };
 }
 

@@ -107,7 +107,10 @@ gemini --prompt="<role prompt>
 - **Trusted workspace.** `GEMINI_CLI_TRUST_WORKSPACE=true` trusts the task's working directory, which the board made,
   for this run; without it, Gemini CLI would not connect to MCP servers there in headless mode. A `.gemini/` folder in
   the repository is still read, as Claude Code reads a repository's `.claude/`: agents may not write there, and the
-  [security gate](/guides/security-gate) flags changes to it.
+  [security gate](/guides/security-gate) flags changes to it. A repository whose `.gemini/settings.json` sets hooks,
+  MCP servers, `tools.discoveryCommand`, `tools.callCommand`, `tools.sandbox`, `policyPaths` or `advanced.bugCommand`
+  gets no Gemini run at all: those would run commands outside the run's policy. The prompt is in the command line, so
+  other accounts on the machine can see it in the process list.
 - **The environment** is the same filtered one Claude Code runs get, plus the variables starting with `GEMINI_` and
   `GOOGLE_` (such as `GEMINI_API_KEY` and `GOOGLE_CLOUD_PROJECT`), which Gemini CLI needs to sign in.
 

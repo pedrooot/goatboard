@@ -137,6 +137,8 @@ describe("the security gate", () => {
   test("an agent setting it done through MCP gets the gate's answer, not an error", async () => {
     const t = reviewTask(["src/auth/login.ts"]);
     board.claimTask("reviewer", { from: "review" });
+    // as the runner does when it claims a review for a run
+    gate.startReview(t.id);
     const req = new Request("http://127.0.0.1/mcp", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
@@ -257,6 +259,8 @@ describe("the keys belong to the commit", () => {
     board.setSetting("runner", { security_gate: true, pull_requests: "ask" });
     const t = reviewTask(["src/auth/login.ts"]);
     board.claimTask("reviewer", { from: "review" });
+    // as the runner does when it claims a review for a run
+    gate.startReview(t.id);
     const req = new Request("http://127.0.0.1/mcp", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },

@@ -40,7 +40,27 @@ const ENV_NAMES = new Set([
   "LOCALAPPDATA",
   "PROGRAMDATA",
 ]);
-const ENV_PREFIXES = ["LC_", "XDG_", "ANTHROPIC_"];
+const ENV_PREFIXES = ["LC_", "XDG_"];
+
+/**
+ * Never an agent's, even when named in BOARD_AGENT_ENV: the board's own key, keys that push or merge around the board's
+ * checks (pull requests are the board's job, done with the person's credentials), Devin's (it spends the person's
+ * credits), package registries' and the person's ssh agent.
+ */
+export const NEVER_FOR_AGENTS = new Set([
+  "BOARD_TOKEN",
+  "DEVIN_API_KEY",
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+  "GH_ENTERPRISE_TOKEN",
+  "GITHUB_ENTERPRISE_TOKEN",
+  "GITLAB_TOKEN",
+  "GLAB_TOKEN",
+  "CI_JOB_TOKEN",
+  "NPM_TOKEN",
+  "NODE_AUTH_TOKEN",
+  "SSH_AUTH_SOCK",
+]);
 
 /** Each engine's own variables, on top of these, are in its module (envPrefixes). */
 export function agentEnv(source: NodeJS.ProcessEnv = process.env, engine: Engine = "claude"): NodeJS.ProcessEnv {
@@ -53,8 +73,7 @@ export function agentEnv(source: NodeJS.ProcessEnv = process.env, engine: Engine
   const prefixes = [...ENV_PREFIXES, ...(engineDef(engine)?.envPrefixes ?? [])];
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(source)) {
-    // Devin's key spends the person's credits in Devin's cloud: never an agent's, even through BOARD_AGENT_ENV
-    if (k === "DEVIN_API_KEY") continue;
+    if (NEVER_FOR_AGENTS.has(k)) continue;
     if (ENV_NAMES.has(k) || extra.has(k) || prefixes.some((p) => k.startsWith(p))) env[k] = v;
   }
   return env;

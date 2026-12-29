@@ -39,6 +39,7 @@ export const isAllowed = (host: string, allowed: string[]) => LOCAL_HOSTS.includ
 export const isRemoteHost = (host: string, allowed: string[]) => !LOCAL_HOSTS.includes(host) && allowed.includes(host);
 
 /** The UI's sign-in cookie. Through a name of its own the board is reached over HTTPS only, so the cookie says so. */
-export function sessionCookie(name: string, value: string, remote: boolean): string {
-  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict${remote ? "; Secure" : ""}`;
+export function sessionCookie(name: string, value: string, remote: boolean, maxAge?: number): string {
+  const age = maxAge == null ? "" : `; Max-Age=${maxAge}`;
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict${remote ? "; Secure" : ""}${age}`;
 }

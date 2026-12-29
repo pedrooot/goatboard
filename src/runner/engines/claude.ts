@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AgentConfig, TOOL_PATTERN } from "../../agents.ts";
-import { ensureLogDir, LOG_DIR, type LogLine, str, TOKEN_PATH } from "../shared.ts";
+import { DB_PATH, ensureLogDir, LOG_DIR, type LogLine, riskySettings, str, TOKEN_PATH, toolInput } from "../shared.ts";
 import type { EngineDef, Usage } from "./types.ts";
 
 /**
@@ -27,7 +27,30 @@ export const DENIED_TOOLS = [
   // the board token is the person's key to the board; logs hold other runs' tokens and transcripts
   `Read(/${TOKEN_PATH})`,
   `Read(/${LOG_DIR}/**)`,
+  `Read(/${DB_PATH}*)`,
 ];
+
+/**
+ * A run loads the repository's .claude/settings.json and settings.local.json (--setting-sources project,local). These
+ * keys there would run commands with the person's rights or widen what the run may do, whatever the agent file says,
+ * so a repository that sets them gets no Claude Code run, rather than one that obeys the repository.
+ */
+const CLAUDE_RISKY = [
+  "hooks",
+  "permissions.allow",
+  "permissions.defaultMode",
+  "permissions.additionalDirectories",
+  "env",
+  "apiKeyHelper",
+  "awsAuthRefresh",
+  "awsCredentialExport",
+  "otelHeadersHelper",
+  "statusLine",
+  "enableAllProjectMcpServers",
+  "enabledMcpjsonServers",
+];
+export const claudeBlockers = (workdir: string) =>
+  [".claude/settings.json", ".claude/settings.local.json"].flatMap((f) => riskySettings(workdir, f, CLAUDE_RISKY));
 
 /** The run's MCP config: the board's URL and a token that makes this run its agent, and nothing else. */
 function mcpConfigFor(runId: number, url: string, token: string) {
@@ -40,9 +63,9 @@ function mcpConfigFor(runId: number, url: string, token: string) {
 
 /** `claude -p`, isolated from the person's own Claude Code setup. */
 export function claudeCommand(agent: AgentConfig, prompt: string, session_id: string, mcpConfig: string) {
+  // the prompt on stdin (Launch.stdin): `claude -p` without one reads it from there
   const args = [
     "-p",
-    prompt,
     "--output-format",
     "stream-json",
     "--verbose",
@@ -67,7 +90,7 @@ export function claudeCommand(agent: AgentConfig, prompt: string, session_id: st
   if (agent.prompt) args.push("--append-system-prompt", agent.prompt);
   if (agent.model) args.push("--model", agent.model);
   if (agent.max_budget_usd) args.push("--max-budget-usd", String(agent.max_budget_usd));
-  return { bin: "claude", args };
+  return { bin: "claude", args, stdin: prompt };
 }
 
 /**
@@ -81,8 +104,7 @@ export function parseClaude(j: any): LogLine | null {
     for (const c of j.message?.content ?? []) {
       if (c?.type === "text" && str(c.text).trim()) parts.push(str(c.text).trim());
       if (c?.type === "tool_use") {
-        const input = JSON.stringify(c.input) ?? "";
-        return { kind: "tool", text: `${str(c.name).replace(/^mcp__board__/, "board.")} ${input.length > 300 ? `${input.slice(0, 300)}…` : input}` };
+        return { kind: "tool", text: `${str(c.name).replace(/^mcp__board__/, "board.")} ${toolInput(str(c.name), c.input)}` };
       }
     }
     return parts.length ? { kind: "text", text: parts.join("\n") } : null;
@@ -110,7 +132,8 @@ export function claudeUsage(j: any): Usage | null {
 
 export const claude: EngineDef = {
   label: "Claude Code",
-  envPrefixes: [],
+  envPrefixes: ["ANTHROPIC_"],
+  blockers: claudeBlockers,
   prepare(agent, prompt, ctx) {
     const mcpConfig = mcpConfigFor(ctx.runId, ctx.url, ctx.token);
     return { ...claudeCommand(agent, prompt, ctx.sessionId, mcpConfig), cleanup: [mcpConfig] };

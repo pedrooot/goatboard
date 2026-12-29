@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -41,10 +41,31 @@ export const AGENTS_DIR = process.env.BOARD_AGENTS_DIR ?? join(HOME, "agents");
  * so the person's edits survive package updates. An existing agents folder is left alone.
  */
 export function prepareHome(home: string, agentsDir: string, defaults = join(PACKAGE_DIR, "agents")) {
-  mkdirSync(home, { recursive: true, mode: 0o700 });
+  privateDir(home);
   if (existsSync(agentsDir) || !existsSync(defaults)) return;
   mkdirSync(agentsDir, { recursive: true });
   for (const f of readdirSync(defaults)) if (f.endsWith(".md")) copyFileSync(join(defaults, f), join(agentsDir, f));
 }
 
+/**
+ * A folder of the board's that holds secrets (its home, logs, reports, mirrors): made if missing, readable by its owner
+ * only. One that is a symlink, belongs to another account or that others may write to is refused: someone else could
+ * swap the files in it (the token, a report) for their own, or read them. `tighten: false` (a checkout, which the
+ * person's own umask made) only refuses, and leaves the mode alone.
+ */
+export function privateDir(dir: string, { tighten = true } = {}) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = lstatSync(dir);
+  const why = !st.isDirectory()
+    ? "is not a folder (a symlink?)"
+    : typeof process.getuid === "function" && st.uid !== process.getuid()
+      ? "belongs to another account"
+      : !tighten && st.mode & 0o002
+        ? "may be written by anyone"
+        : null;
+  if (why) throw new Error(`${dir} ${why}: the board keeps secrets there, so it will not use it`);
+  if (tighten && st.mode & 0o077) chmodSync(dir, 0o700);
+}
+
 if (where.separate) prepareHome(HOME, AGENTS_DIR);
+else if (existsSync(HOME)) privateDir(HOME, { tighten: false });

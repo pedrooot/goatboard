@@ -211,7 +211,7 @@ describe("codexCommand", () => {
   const url = "http://127.0.0.1:7777/mcp";
 
   test("isolated, unattended, with the board's MCP server and the role prompt first", () => {
-    const { bin, args, sandbox } = codexCommand({ ...agent, engine: "codex", model: "gpt-x" }, "TASK", "/w", url, []);
+    const { bin, args, sandbox, stdin } = codexCommand({ ...agent, engine: "codex", model: "gpt-x" }, "TASK", "/w", url, []);
     assert.equal(bin, "codex");
     assert.equal(sandbox, "workspace-write", "acceptEdits maps to workspace-write");
     assert.deepEqual(args.slice(0, 4), ["exec", "--json", "--ignore-user-config", "--skip-git-repo-check"]);
@@ -224,8 +224,9 @@ describe("codexCommand", () => {
       assert.ok(args.includes(c), c);
     assert.equal(args[args.indexOf("--cd") + 1], "/w");
     assert.equal(args[args.indexOf("--model") + 1], "gpt-x");
-    assert.ok(args.at(-1)!.startsWith(agent.prompt) && args.at(-1)!.endsWith("TASK"));
-    assert.equal(args.at(-2), "--", "the prompt is never read as an option");
+    assert.equal(args.at(-1), "-", "the prompt comes on stdin, out of the command line");
+    assert.ok(!args.some((a) => a.includes("TASK")));
+    assert.ok(stdin.startsWith(agent.prompt) && stdin.endsWith("TASK"));
   });
 
   test("the sandbox follows the agent, and only what a worktree's commit needs is writable", () => {
@@ -315,7 +316,11 @@ describe("gemini runs", () => {
     assert.match(p, /commandPrefix = \["git config","git -c","git -C","git push","git merge","gh","glab"\]/);
     assert.match(p, /commandRegex = "git\\\\s\.\*--output"/);
     assert.match(p, /\.\(\?:claude\|gemini\)\//, "no writing settings the next run would load");
-    assert.match(p, /argsPattern = "\/srv\/b\/board\\\\\.token\|\/srv\/b\/logs"/);
+    assert.match(
+      p,
+      /argsPattern = "\/srv\/b\/board\\\\\.token\|\/srv\/b\/logs\|[^"]*board\\\\\.db"/,
+      "the database is not for agents' read tools either",
+    );
     assert.match(p, /toolName = \["write_file","replace"\]\ndecision = "allow"/);
     assert.match(p, /commandPrefix = "npm test"\ndecision = "allow"/);
     assert.match(p, /commandRegex = "git \.\*--stat"/);

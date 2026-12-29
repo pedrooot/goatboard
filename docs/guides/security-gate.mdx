@@ -20,6 +20,7 @@ one glob per line, matched against each changed path in lowercase. The default l
 | Containers and infrastructure | `**/dockerfile*`, `**/docker-compose*.y*ml`, `**/*.tf`, `**/k8s/**`, `**/helm/**` |
 | Dependencies | `**/package.json`, lockfiles, `**/requirements*.txt`, `**/go.mod`, `**/cargo.toml`, `**/pom.xml`… |
 | What agents load | `**/.claude/**`, `**/claude.md`, `**/agents.md`, `**/.mcp.json`, `**/.codex/**`, `**/.cursor/**`, `**/.gemini/**`, `**/gemini.md`, `**/.opencode/**`, `**/opencode.json`, `**/opencode.jsonc`, `**/.devcontainer/**` |
+| What runs on your machine or in CI | `**/.husky/**`, `**/.githooks/**`, `**/.envrc`, `**/.vscode/**`, `**/.npmrc`, `**/.yarnrc*`, `**/makefile`, `**/.pre-commit-config.yaml`, `.gitmodules`, `**/.gitattributes`, `**/conftest.py`, `**/setup.py`, `**/codeowners`, `.circleci/**`, `**/azure-pipelines*.y*ml`, `**/jenkinsfile`, `.buildkite/**`, `**/.travis.yml`, `**/bitbucket-pipelines.yml`, `**/.drone.yml`, `**/cloudbuild.y*ml` |
 
 `**` spans any number of folders, hidden ones (`.devcontainer`, `.auth`) included. `*` and `?` stay within one folder,
 and `{a,b}` matches either.
@@ -31,7 +32,7 @@ Or with the API: `PATCH /api/runner` with `{ "security_gate": true, "sensitive_p
 <Steps>
   <Step title="A task reaches review">
     For a top-level task in a git repository, the board lists the files its `board/task-N` branch changes against
-    the repository's checked-out branch, with a file moved away counted as changed too. If any is sensitive, the task
+    the remote's default branch and the repository's checked-out branch, with a file moved away counted as changed too. If any is sensitive, the task
     is **gated**: a note in the thread lists the files, and the task's details show a **Two keys** row. Its
     [Changes](/guides/the-board#changes) tag those files as **sensitive**. If the board
     cannot list the changes, it treats the task as gated.
@@ -68,7 +69,11 @@ version needs two new reviews.
   **Approve security** to leave a record of your review.
 - **Only top-level tasks in a git repository.** Their branch is what gets merged. Subtasks share it, and tasks
   without a repository have no diff to look at.
-- **Not security findings.** A finding's fix is reviewed by the security reviewer already, when there is one (see
-  [A security team](/guides/security-findings#a-security-team)).
-- **Not workflows.** The board never pushes a branch that changes `.github/workflows/` or `.github/actions/`, gated or
-  not. See [Security](/security#github-and-gitlab).
+- **Not security findings, when there is a security reviewer.** A finding's fix is reviewed by the security reviewer
+  already (see [A security team](/guides/security-findings#a-security-team)). With no security reviewer enabled, a
+  finding's fix is gated like any other task.
+- **Against what it is merged into.** The board compares the branch with the remote's default branch
+  (`origin/HEAD`) and with your checkout, together, so a checkout that already has the branch's commits does not hide
+  a sensitive change.
+- **Not workflows.** The board never pushes a branch that changes `.github/workflows/` or `.github/actions/` (or the
+  other CI files, agents' settings and git hooks), gated or not. See [Security](/security#github-and-gitlab).

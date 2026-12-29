@@ -77,7 +77,46 @@ export function ciIncludes(ciYaml: string): RegExp[] {
 }
 
 /** The CI files of every forge: a repository may be mirrored on both, so both are protected whatever the remote. */
-export const CI_FILES = [/^\.github\/(workflows|actions)(\/|$)/i, /^\.gitlab-ci\.ya?ml$/i, /^\.gitlab(\/|$)/i];
+export const CI_FILES = [
+  /^\.github\/(workflows|actions)(\/|$)/i,
+  /^\.gitlab-ci\.ya?ml$/i,
+  /^\.gitlab(\/|$)/i,
+  // other CI systems build pushed branches with the project's secrets too
+  /^\.circleci(\/|$)/i,
+  /^azure-pipelines\.ya?ml$/i,
+  /^\.azure-pipelines(\/|$)/i,
+  /^jenkinsfile$/i,
+  /^\.buildkite(\/|$)/i,
+  /^\.travis\.ya?ml$/i,
+  /^bitbucket-pipelines\.ya?ml$/i,
+  /^\.drone\.ya?ml$/i,
+  /^cloudbuild\.ya?ml$/i,
+  /^\.woodpecker(\/|\.ya?ml$|$)/i,
+  /^appveyor\.ya?ml$/i,
+  /^\.semaphore(\/|$)/i,
+];
+
+/**
+ * What agents load as settings and hooks, and what runs on the person's machine or in every later run: a branch that
+ * changes these is pushed by the person, after reading it, never by the board (guard.ts puts back such changes in the
+ * worktree; a commit carries them past it).
+ */
+export const AGENT_CONFIG_FILES = [
+  /(^|\/)\.claude(\/|$)/i,
+  /(^|\/)\.cursor(\/|$)/i,
+  /(^|\/)\.gemini(\/|$)/i,
+  /(^|\/)\.opencode(\/|$)/i,
+  /(^|\/)\.codex(\/|$)/i,
+  /^\.github\/(copilot|hooks)(\/|$)/i,
+  /(^|\/)\.mcp\.json$/i,
+  /^\.github\/mcp\.json$/i,
+  /^\.husky(\/|$)/i,
+  /^\.githooks(\/|$)/i,
+  /(^|\/)\.envrc$/i,
+  /^\.github\/codeowners$/i,
+  /^codeowners$/i,
+  /^\.gitmodules$/i,
+];
 
 export interface MergeRequest {
   number: number;

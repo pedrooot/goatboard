@@ -15,7 +15,9 @@ a reverse proxy. The board itself never listens anywhere else.
 | Your team, through your own HTTPS server | [A reverse proxy](#a-reverse-proxy) | `BOARD_ALLOWED_HOSTS` |
 
 Every request still needs the board token, whichever way it comes in: sign each browser in with the link `npm start`
-prints, using the name you reach the board at.
+prints (or `goatboard url`), using the name you reach the board at. The token goes after `#` in the link, so it never
+reaches the proxy's logs; the browser gets a session of its own, for 30 days, and **Settings → General → Sign out every
+browser** ends all of them.
 
 <Warning>
   Whoever has the board token can start agents on your machine, with your accounts. Share the board only with people
@@ -31,7 +33,7 @@ From the other computer, forward a local port to the board:
 ssh -N -L 7777:127.0.0.1:7777 you@board-machine
 ```
 
-Then open `http://localhost:7777/?token=…` there. To the board, the requests come from `localhost`, so it needs no
+Then open `http://localhost:7777/#token=…` there. To the board, the requests come from `localhost`, so it needs no
 setting. Run `goatboard url` on the board's machine to print the link.
 
 ## Tailscale
@@ -55,7 +57,7 @@ tailnet can reach, such as `https://board-machine.example.ts.net`.
     It prints `Also answering to board-machine.example.ts.net` when it starts.
   </Step>
   <Step title="Sign in from the other device">
-    Open `https://board-machine.example.ts.net/?token=…` on the phone or laptop, with the token from the link the
+    Open `https://board-machine.example.ts.net/#token=…` on the phone or laptop, with the token from the link the
     board printed.
   </Step>
 </Steps>
@@ -86,8 +88,8 @@ Keep the proxy reachable only from your network or VPN, or put your own sign-in 
 
 - requests addressed to them are answered, as `localhost` ones are;
 - the UI's writes from a page on them are accepted (the board still refuses writes from any other site);
-- the sign-in cookie is marked `Secure`, so browsers only send it over HTTPS. Reach a listed name over HTTPS, as
-  Tailscale and Caddy do.
+- the sign-in cookie is marked `Secure` and named `__Host-board_session_<port>`, so browsers only send it over HTTPS,
+  and only to that name. Reach a listed name over HTTPS, as Tailscale and Caddy do.
 
 There are no patterns: `*`, `*.ts.net`, a URL or a name with a port stop the server with an error, rather than letting
 every name in. The board keeps listening on `127.0.0.1`, and agents keep reaching it at `http://127.0.0.1:<port>/mcp`.
@@ -100,3 +102,6 @@ with the board token:
 ```bash
 BOARD_URL=https://board-machine.example.ts.net BOARD_TOKEN=… goatboard ls
 ```
+
+The CLI sends the token only to `localhost` or over `https`, and never follows a redirect. Over a plain `http` tunnel
+to another machine, on a network you trust, set `BOARD_INSECURE=1`.

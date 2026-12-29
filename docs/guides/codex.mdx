@@ -80,12 +80,11 @@ codex exec --json --ignore-user-config --skip-git-repo-check \
   --add-dir <the repository's .git/refs/heads/board> \
   --add-dir <the repository's .git/logs/refs/heads/board> \
   --model <model> \
-  -- "<role prompt>
-
----
-
-<prompt for this task and kind of run>"
+  - < "<role prompt> --- <prompt for this task and kind of run>"
 ```
+
+The prompt (the role prompt, `---`, then the task's) comes on standard input (`-`), so other accounts on the machine
+cannot read it in the process list.
 
 `--add-dir` is only added for `workspace-write` in a worktree: the parts of the repository's `.git` a commit on the
 task's branch writes to, never its config or hooks. `--model` is added only when set. The prompt comes after `--`, so

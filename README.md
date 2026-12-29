@@ -122,7 +122,7 @@ npm install      # also installs the UI in web/
 npm start        # builds the UI and serves it on :7777; state stays in the checkout
 ```
 
-1. Open the link the board prints (`http://localhost:7777/?token=…`) to sign the browser in; `goatboard url`
+1. Open the link the board prints (`http://localhost:7777/#token=…`) to sign the browser in; `goatboard url`
    (`npm run board -- url` from source) prints it again, and `open "$(goatboard url)"` opens it (`xdg-open` on Linux). Press <kbd>C</kbd> to create a task. Add a repository path as its working directory if the agents should work on
    code, and leave it unassigned so the planner picks it up.
 2. Turn on the switch at the bottom of the sidebar. The agents start working.

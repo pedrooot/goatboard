@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { knownSecrets } from "./credentials.ts";
 import * as board from "./db.ts";
 import { isRemote } from "./remote.ts";
 
@@ -67,6 +68,20 @@ const SECRET_SHAPES = [
   // a JWT; anchored on what comes before it, not on \b: with \b, text like "eyJ-eyJ-…" made every "-" a new
   // starting point that scanned to the end, quadratic time (seconds for 100 KB, minutes for 1 MB)
   /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+  // a password in a URL: scheme, user, a colon, the password, then the host after an at sign
+  /(?<=\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{1,200}:)[^\s@/]{1,200}(?=@)/gi,
+  /\b[rs]k_(live|test)_[A-Za-z0-9]{16,}\b/g,
+  /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
+  /\bnpm_[A-Za-z0-9]{36}\b/g,
+  /\bhttps:\/\/hooks\.slack\.com\/(services|workflows|triggers)\/[A-Za-z0-9/_-]{10,}/g,
+  /\bhttps:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{20,}/g,
+  /\bya29\.[A-Za-z0-9_-]{20,}/g,
+  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
+  /\bAccountKey=[A-Za-z0-9+/=]{20,}/g,
+  /\bcog_[A-Za-z0-9_-]{20,}/g,
+  // password=…, "token": "…", Authorization: Bearer …: the value, not the name
+  /(?<=\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)["']?\s{0,3}[:=]\s{0,3}["']?)[^\s"',;&]{6,200}/gi,
+  /(?<=\b(?:bearer|basic)\s{1,3})[A-Za-z0-9._~+/=-]{12,500}/gi,
 ];
 
 /** Characters that change nothing visible: controls, format characters (zero-width, bidi) and Unicode tags. */
@@ -79,6 +94,7 @@ const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Cf}\u{E0000}-\u{E0
  */
 export function redact(s: string): string {
   let out = s.replace(INVISIBLE, (c) => (c === "\n" || c === "\t" || c === "\r" ? c : ""));
+  for (const v of knownSecrets()) if (out.includes(v)) out = out.split(v).join("[redacted]");
   for (const re of SECRET_SHAPES) out = out.replace(re, "[redacted]");
   return out;
 }
@@ -90,6 +106,7 @@ export function clean(value: unknown, max = 400): string {
   let s = String(value).slice(0, max * 4 + 200);
   // invisible characters first, so none can split a credential and hide it from the patterns
   s = s.replace(INVISIBLE, (c) => (c === "\t" || c === "\n" || c === "\r" ? " " : ""));
+  for (const v of knownSecrets()) if (s.includes(v)) s = s.split(v).join("[redacted]");
   for (const re of SECRET_SHAPES) s = s.replace(re, "[redacted]");
   s = s
     .replace(/\s+/g, " ")
@@ -130,7 +147,8 @@ function fromScore(n: unknown): Severity | undefined {
 }
 
 const cweOf = (...from: unknown[]): string | null => {
-  const m = /\bcwe[-_/ :]*0*(\d{1,4})\b/i.exec(JSON.stringify(from));
+  // what a report says about a rule: a few kilobytes are plenty, and a huge one would cost every finding of the rule
+  const m = /\bcwe[-_/ :]*0*(\d{1,4})\b/i.exec((JSON.stringify(from) ?? "").slice(0, 8192));
   return m ? `CWE-${m[1]}` : null;
 };
 
@@ -147,13 +165,25 @@ function kindOf(tool: string, rule: string): FindingKind {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
+
+/**
+ * The names the board's own parsers give their findings. A SARIF or OCSF report that calls its tool one of them gets a
+ * prefix instead (`SARIF:trufflehog`): otherwise a report could pass for that scanner's, and its silence would verify,
+ * or mark gone, that scanner's findings in the folder.
+ */
+const RESERVED_TOOLS = new Set(["trufflehog", "nuclei", "devin", "dependabot", "code scanning", "secret scanning"]);
+const toolName = (name: unknown, fallback: "SARIF" | "OCSF") => {
+  const n = clean(name, 60);
+  if (!n) return fallback;
+  return RESERVED_TOOLS.has(n.toLowerCase()) ? `${fallback}:${n}`.slice(0, 70) : n;
+};
 const obj = (v: unknown): any => (v && typeof v === "object" ? v : {});
 
 function fromSarif(doc: any): Parsed[] {
   const out: Parsed[] = [];
   for (const run of Array.isArray(doc.runs) ? doc.runs : []) {
     const driver = obj(obj(run.tool).driver);
-    const tool = clean(driver.name, 60) || "SARIF";
+    const tool = toolName(driver.name, "SARIF");
     const rules = new Map<string, any>();
     const ruleList = [driver, ...(obj(run.tool).extensions ?? [])].flatMap((c: any) => (Array.isArray(c?.rules) ? c.rules : []));
     for (const r of ruleList) if (r?.id) rules.set(r.id, r);
@@ -163,7 +193,17 @@ function fromSarif(doc: any): Parsed[] {
       if (res.baselineState === "absent") continue;
       const rule = rules.get(res.ruleId) ?? (Number.isInteger(res.rule?.index) ? ruleList[res.rule.index] : undefined) ?? {};
       const ruleId = str(res.ruleId ?? rule.id ?? res.rule?.id) || "unknown";
-      const props = { ...obj(rule.properties), ...obj(res.properties) };
+      // only the properties read below: a report's arbitrary property bags are not copied for every result
+      const rp = obj(rule.properties);
+      const sp = obj(res.properties);
+      const pick = (k: string) => (Object.hasOwn(sp, k) ? sp[k] : Object.hasOwn(rp, k) ? rp[k] : undefined);
+      const props = {
+        "security-severity": pick("security-severity"),
+        severity: pick("severity"),
+        tags: pick("tags"),
+        cwe: pick("cwe"),
+        cwes: pick("cwes"),
+      };
       const severity =
         fromScore(props["security-severity"]) ??
         severityWord(props.severity) ??
@@ -183,15 +223,17 @@ function fromSarif(doc: any): Parsed[] {
       const fp = Object.keys(fps).length ? JSON.stringify(Object.entries(fps).sort()) : null;
       // without a fingerprint from the tool: the rule, the file and the message, not the line, which moves with edits
       const firstUri = locations[0]?.replace(/:\d+$/, "") ?? "";
+      const kind = kindOf(tool, ruleId);
       out.push({
         tool,
-        kind: kindOf(tool, ruleId),
+        kind,
         rule: clean(ruleId, 200),
         title,
         severity,
         cwe: cweOf(props.tags, props.cwe, props.cwes, rule.relationships),
         locations: locations.filter(Boolean),
-        detail: message,
+        // a secret scanner's message often quotes the secret: the board keeps where it is, not what it is
+        detail: kind === "secret" ? `${tool} reported a secret (${clean(ruleId, 100)}) here. Its value is not copied to the board.` : message,
         fix: clean(obj(rule.help).text ?? obj(rule.fullDescription).text, 800),
         link: safeLink(rule.helpUri),
         key: fp ?? `${firstUri}|${message}`,
@@ -274,7 +316,7 @@ function fromOcsf(items: any[]): Parsed[] {
     const res = obj(list(it.resources)[0]);
     const cloud = obj(it.cloud);
     const unmapped = obj(it.unmapped);
-    const tool = clean(obj(meta.product).name, 60) || "OCSF";
+    const tool = toolName(obj(meta.product).name, "OCSF");
     const rule = clean(meta.event_code ?? list(info.types)[0] ?? it.class_name, 200) || "finding";
     const { provider, account } = ocsfAccount(it);
     const region = str(res.region || cloud.region || res.namespace);
@@ -357,7 +399,7 @@ function fromDevin(items: any[]): Parsed[] {
         kind: "code" as const,
         rule: category || "devin",
         title: clean(it.title, 140) || category || "Devin finding",
-        severity: DEVIN_SEVERITY[str(it.severity)] ?? "medium",
+        severity: own(DEVIN_SEVERITY, str(it.severity)) ?? "medium",
         cwe: cweOf(it.title, category, it.description),
         locations: where.length ? where : [repo].filter(Boolean),
         detail: clean([it.description, validated, fix && `Devin opened a fix: ${fix}`].filter(Boolean).join(" "), 1500),
@@ -384,7 +426,8 @@ const CODE_LEVEL: Record<string, Severity> = { error: "high", warning: "medium",
 const SECRET_KEPT = new Set(["false_positive", "wont_fix", "used_in_tests", "pattern_deleted", "pattern_edited"]);
 /** A key of the map itself, never one it inherits ("constructor"). */
 const own = <T>(m: Record<string, T>, k: string): T | undefined => (Object.hasOwn(m, k) ? m[k] : undefined);
-const GH_REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+// never `.` or `..` as either part: the name goes into API paths
+const GH_REPO = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]{1,100}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 
 /**
  * GitHub's alerts for one repository, as github-alerts.ts writes them: { github_alerts: { repo, dependabot,
@@ -567,17 +610,24 @@ function scannedWith(values: unknown[], format: Format): Scanned[] {
   }
   if (format === "sarif")
     return values.flatMap((v) =>
-      (Array.isArray(obj(v).runs) ? obj(v).runs : []).map((r: any) => ({ tool: clean(obj(obj(r.tool).driver).name, 60) || "SARIF", scope: null })),
+      (Array.isArray(obj(v).runs) ? obj(v).runs : []).map((r: any) => ({ tool: toolName(obj(obj(r.tool).driver).name, "SARIF"), scope: null })),
     );
   // every item names its account, passed checks too: a clean scan of an account verifies that account
   const items = values.length === 1 && Array.isArray(values[0]) ? (values[0] as unknown[]) : values;
-  return items.map((it) => ({ tool: clean(obj(obj(obj(it).metadata).product).name, 60) || "OCSF", scope: ocsfScope(it) }));
+  return items.map((it) => ({ tool: toolName(obj(obj(obj(it).metadata).product).name, "OCSF"), scope: ocsfScope(it) }));
 }
+
+/** The most places one finding keeps: a secret committed in a thousand files is one finding, shown with its first 50. */
+const MAX_LOCATIONS = 50;
 
 /** Every finding in a report, with the copies it repeats merged into one. */
 export function parseReport(text: string, format?: string): Parsed[] {
+  return parseValues(unwrap(readJson(text)), format);
+}
+
+/** parseReport, for a report already read: the JSON values in it. */
+function parseValues(values: unknown[], format?: string): Parsed[] {
   if (format && !FORMATS.includes(format as Format)) throw new board.BoardError(`unknown format: ${format} (one of ${FORMATS.join(", ")})`);
-  const values = unwrap(readJson(text));
   const fmt = (format as Format | undefined) ?? detectFormat(values);
   const items = values.length === 1 && Array.isArray(values[0]) ? (values[0] as unknown[]) : values;
   const parsed =
@@ -596,9 +646,9 @@ export function parseReport(text: string, format?: string): Parsed[] {
   for (const p of parsed) {
     const k = `${p.tool}|${p.rule}|${p.key}`;
     const seen = byKey.get(k);
-    if (!seen) byKey.set(k, { ...p, locations: [...new Set(p.locations)] });
+    if (!seen) byKey.set(k, { ...p, locations: [...new Set(p.locations)].slice(0, MAX_LOCATIONS) });
     else {
-      for (const l of p.locations) if (!seen.locations.includes(l) && seen.locations.length < 50) seen.locations.push(l);
+      for (const l of p.locations) if (seen.locations.length < MAX_LOCATIONS && !seen.locations.includes(l)) seen.locations.push(l);
       if (rank(p.severity) < rank(seen.severity)) seen.severity = p.severity;
       // muted only if every copy is
       if (!p.muted) seen.muted = false;
@@ -663,6 +713,8 @@ export interface ImportOptions {
    * whether what this scan no longer reports counts as fixed (default true). Off for imports by agents: a report an
    * agent hands in proves what it contains, not what it leaves out, so only the person's scans verify fixes.
    */
+  /** The formats this import accepts: an agent's are the scanners it runs itself (see AGENT_FORMATS in mcp.ts). */
+  formats?: readonly Format[];
   verify?: boolean;
 }
 
@@ -700,9 +752,33 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
   const empty = !opts.report.trim();
   if (empty && opts.format !== "trufflehog" && opts.format !== "nuclei")
     throw new board.BoardError("the report is empty (for a clean trufflehog or Nuclei scan, name the format)");
+  if (opts.format && !FORMATS.includes(opts.format as Format))
+    throw new board.BoardError(`unknown format: ${opts.format} (one of ${FORMATS.join(", ")})`);
   const values = empty ? [] : unwrap(readJson(opts.report));
   const format = (opts.format as Format | undefined) ?? detectFormat(values);
-  const all = empty ? [] : parseReport(opts.report, format);
+  if (opts.formats && !opts.formats.includes(format))
+    throw new board.BoardError(`${format} reports are imported by the person (one of ${opts.formats.join(", ")} here)`, 403);
+  const all = empty ? [] : parseValues(values, format);
+  return board.tx(() => record(opts, actor, { all, values, format, status, min, limit, labels, given, workdir }));
+}
+
+/** importFindings' changes to the board, in one transaction: a report fails whole, or lands whole. */
+function record(
+  opts: ImportOptions,
+  actor: string,
+  c: {
+    all: Parsed[];
+    values: unknown[];
+    format: Format;
+    status: "backlog" | "todo";
+    min: Severity;
+    limit: number;
+    labels: string[];
+    given?: string;
+    workdir: string | null;
+  },
+): ImportResult {
+  const { all, values, format, status, min, limit, labels, given, workdir } = c;
   const res: ImportResult = {
     format,
     total: all.length,
@@ -737,6 +813,11 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
     }
     const fp = fingerprint(p, workdir);
     const known = findingRow(fp);
+    // a report an agent hands in proves what it contains, nothing more: it does not reopen, relabel or move what is known
+    if (known && opts.verify === false) {
+      res.updated++;
+      continue;
+    }
     if (known) {
       board.db
         .prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1, gone_at = NULL, ref = COALESCE(?, ref) WHERE id = ?")

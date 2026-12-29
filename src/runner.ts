@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { AGENTS_DIR, type AgentConfig, loadAgents } from "./agents.ts";
 import { issueRunToken, revokeRunToken } from "./auth.ts";
 import * as board from "./db.ts";
-import { checkGate, startReview } from "./gate.ts";
+import { branchHead, checkGate, startReview } from "./gate.ts";
 import { processMerges, rootOf, syncPr } from "./github.ts";
 import { restoreRepo, snapshotRepo } from "./guard.ts";
 import { MirrorPending } from "./remote.ts";
@@ -16,7 +16,7 @@ import { parseLine, usageOf } from "./runner/logs.ts";
 import { buildPrompt, findingsScope } from "./runner/prompts.ts";
 import { getSettings, tokenLimitReached } from "./runner/settings.ts";
 import { ensureLogDir, LOG_DIR } from "./runner/shared.ts";
-import { prepareWorkdir } from "./runner/workdir.ts";
+import { prepareWorkdir, repinWorktree } from "./runner/workdir.ts";
 
 export { CODEX_TOKEN_ENV, codexCommand } from "./runner/engines/codex.ts";
 export { copilotCommand, copilotHome, copilotPermissions } from "./runner/engines/copilot.ts";
@@ -115,9 +115,21 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
 
   // what the run must not change in the repository (guard.ts): checked, and put back, when it ends
   const snap = snapshotRepo(workdir);
+  // whether the run commits: then its agent is one of the task's authors, whatever kind of run it was (db.workedOn)
+  const headBefore = branchHead(taskId);
   const env = { ...agentEnv(process.env, agent.engine), ...cmd.env };
   // its own process group, so stopping a run also stops what it started (test servers, shells)
-  const proc = spawn(cmd.bin, cmd.args, { cwd: workdir, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+  const proc = spawn(cmd.bin, cmd.args, {
+    cwd: workdir,
+    env,
+    stdio: [cmd.stdin == null ? "ignore" : "pipe", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+  });
+  if (cmd.stdin != null && proc.stdin) {
+    // an engine that exits before reading it is reported by its exit, not by a broken pipe
+    proc.stdin.on("error", () => {});
+    proc.stdin.end(cmd.stdin);
+  }
   const out = createWriteStream(log_path, { flags: "a", mode: 0o600 });
   if (cmd.start) {
     out.write(`${JSON.stringify(cmd.start)}\n`);
@@ -202,7 +214,18 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     if (snap) {
       try {
         const keep = join(LOG_DIR, `run-${run.id}-tampered`);
-        const changed = restoreRepo(snap, keep);
+        // another task's branch is the board's to move while that task has a run, or had one during this one
+        const busyRef = (ref: string) => {
+          const root = /^refs\/heads\/board\/task-(\d+)$/.exec(ref)?.[1];
+          return (
+            !root ||
+            board
+              .listRuns()
+              .some((r) => r.id !== run.id && !!r.workdir?.endsWith(`-task-${root}`) && (r.status === "running" || r.started_at >= run.started_at))
+          );
+        };
+        const changed = [...restoreRepo(snap, keep, busyRef), ...repinWorktree(workdir)];
+        if (branchHead(taskId) !== headBefore) board.updateRun(run.id, { moved: 1 });
         if (changed.length)
           board.addMessage(
             taskId,
@@ -353,7 +376,10 @@ function onTaskUpdated(taskId: number, { before, after }: { before: board.Task; 
   }
   if (getSettings().pull_requests === "off") return;
   try {
-    syncPr(rootOf(taskId).id).catch((e) => console.error("[github]", e));
+    // a finished task's pull request, or one being merged, changes only by the person's hand
+    const root = rootOf(taskId);
+    if (root.id !== taskId && (root.status === "done" || root.merge_state)) return;
+    syncPr(root.id).catch((e) => console.error("[github]", e));
   } catch {}
 }
 

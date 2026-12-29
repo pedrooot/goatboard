@@ -7,7 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import { auditJsonl } from "./audit.ts";
-import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
+import { type Caller, cookieOf, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE, tokenCreated } from "./auth.ts";
 import * as credentials from "./credentials.ts";
 import * as board from "./db.ts";
 import * as devin from "./devin.ts";
@@ -24,12 +24,18 @@ import * as prFeedback from "./pr-feedback.ts";
 import * as report from "./report.ts";
 import * as runner from "./runner.ts";
 import * as schedules from "./schedules.ts";
+import { bindSessions, cookieName, endAllSessions, endSession, SESSION_DAYS, startSession, validSession } from "./sessions.ts";
 import * as templates from "./templates.ts";
 
 const app = new Hono<{ Variables: { caller: Caller } }>();
+// what the board writes (its database, logs, reports) is its owner's alone, whatever umask it was started with
+process.umask(0o077);
 const BOARD_TOKEN = loadBoardToken();
 // credentials typed in Settings are encrypted under a key derived from the board token (credentials.ts)
 credentials.unlock(BOARD_TOKEN);
+// the browsers' sessions belong to this token: a new one signs them all out
+bindSessions(BOARD_TOKEN);
+const port = Number(process.env.PORT ?? 7777);
 // names other than localhost that the person put a proxy or tunnel on (see hosts.ts); a bad list stops the server
 const ALLOWED_HOSTS = allowedHosts();
 
@@ -41,11 +47,29 @@ app.onError((err, c) => {
 });
 
 // The UI may not be framed by another site, which could trick a click on "start agents".
+// The UI runs only the board's own scripts (no inline ones, nothing from elsewhere); the API's answers are data, never
+// a page, and are never cached; no page leaks its address to another site.
+const UI_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
 app.use("*", async (c, next) => {
   await next();
+  const api = c.req.path.startsWith("/api/") || c.req.path === "/mcp";
   c.header("X-Frame-Options", "DENY");
-  c.header("Content-Security-Policy", "frame-ancestors 'none'");
+  c.header("Content-Security-Policy", api ? "default-src 'none'; frame-ancestors 'none'" : UI_CSP);
   c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Cross-Origin-Opener-Policy", "same-origin");
+  if (api) c.header("Cache-Control", "no-store");
 });
 
 // only accept requests addressed to localhost, or to a name the person listed (blocks DNS-rebinding from web pages)
@@ -58,6 +82,9 @@ app.use("*", async (c, next) => {
 // visit could otherwise send a "simple" cross-site POST that skips the CORS preflight.
 app.use("*", async (c, next) => {
   if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+  // browsers say where a request comes from: only the board's own pages (or the address bar) may change things
+  const site = c.req.header("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return c.text("forbidden origin", 403);
   const origin = c.req.header("origin");
   if (origin) {
     let host = "";
@@ -84,27 +111,59 @@ app.use("/mcp", limit);
 
 // Every API and MCP request needs a secret (see auth.ts): other accounts on this machine can reach
 // 127.0.0.1 too. Only the health check (used by CI) and the UI's sign-in are open.
+/**
+ * Wrong secrets, board-wide: past this many a minute, more are answered 429 without being checked. A right secret
+ * still works (it is checked first), so this slows guessing down without locking the person out.
+ */
+const MAX_FAILED_PER_MINUTE = 30;
+const failures: number[] = [];
+const failed = () => {
+  const now = Date.now();
+  while (failures.length && failures[0] < now - 60_000) failures.shift();
+  failures.push(now);
+  return failures.length > MAX_FAILED_PER_MINUTE;
+};
+const remote = (c: { req: { header: (k: string) => string | undefined } }) => isRemoteHost(hostOf(c.req.header("host")), ALLOWED_HOSTS);
+const sessionOf = (c: { req: { raw: Request; header: (k: string) => string | undefined } }) =>
+  cookieOf(c.req.raw.headers, cookieName(port, remote(c)));
+
 app.use("*", async (c, next) => {
   const path = c.req.path;
   const open = path === "/api/health" || (path === "/api/session" && c.req.method === "POST");
   if (!(path.startsWith("/api/") || path === "/mcp") || open) return next();
-  const caller = identify(secretOf(c.req.raw.headers), BOARD_TOKEN);
+  const bearer = secretOf(c.req.raw.headers);
+  // the UI's session cookie is the person, on the REST API (an agent has no cookie)
+  const caller: Caller | null = bearer ? identify(bearer, BOARD_TOKEN) : validSession(sessionOf(c)) ? { kind: "owner" } : null;
   // run tokens are for the board's MCP tools only, not for the REST API
-  if (!caller || (caller.kind === "run" && path !== "/mcp"))
-    return c.json({ error: `unauthorized: send the board token (in ${TOKEN_FILE}) as "Authorization: Bearer <token>"` }, 401);
+  if (!caller || (caller.kind === "run" && path !== "/mcp")) {
+    if (bearer && failed()) return c.json({ error: "too many wrong tokens: wait a minute" }, 429);
+    return c.json({ error: "unauthorized" }, 401);
+  }
   c.set("caller", caller);
   await next();
 });
 
-/** The UI signs in once with the link the server prints; the token then lives in an HttpOnly cookie. */
+/** The UI signs in once with the link the server prints: the browser gets a session of its own, never the token. */
 app.post("/api/session", async (c) => {
   const { token } = await c.req.json<{ token?: unknown }>().catch(() => ({ token: undefined }));
-  if (typeof token !== "string" || !sameSecret(token, BOARD_TOKEN)) return c.json({ error: "wrong token" }, 401);
-  c.header("Set-Cookie", sessionCookie(COOKIE, BOARD_TOKEN, isRemoteHost(hostOf(c.req.header("host")), ALLOWED_HOSTS)));
+  if (typeof token !== "string" || !sameSecret(token, BOARD_TOKEN)) {
+    if (failed()) return c.json({ error: "too many wrong tokens: wait a minute" }, 429);
+    return c.json({ error: "wrong token" }, 401);
+  }
+  const old = sessionOf(c);
+  if (old) endSession(old);
+  c.header("Set-Cookie", sessionCookie(cookieName(port, remote(c)), startSession(), remote(c), SESSION_DAYS * 86_400));
   return c.json({ ok: true });
 });
 // whether this browser is signed in (the middleware already answered 401 if not)
 app.get("/api/session", (c) => c.json({ ok: true }));
+// signs this browser out, or with ?all=1 every browser
+app.delete("/api/session", (c) => {
+  const all = c.req.query("all") === "1";
+  const ended = all ? endAllSessions() : (endSession(sessionOf(c)), 1);
+  c.header("Set-Cookie", sessionCookie(cookieName(port, remote(c)), "", remote(c), 0));
+  return c.json({ ok: true, ended });
+});
 
 const actor = (c: { req: { header: (k: string) => string | undefined } }) => c.req.header("x-actor") ?? "human";
 const id = (s: string) => {
@@ -467,10 +526,12 @@ if (existsSync(dist)) {
   app.get("/", (c) => c.text("UI not built: run `npm run build` (or `npm run dev` and open http://localhost:5173)"));
 }
 
-const port = Number(process.env.PORT ?? 7777);
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`GoatBoard on http://localhost:${port}`);
-  console.log(`Open http://localhost:${port}/?token=${BOARD_TOKEN} to sign the browser in (once per browser).`);
+  // the link is the token: into a terminal, or a log the first time only (`board url` prints it again)
+  if (process.stdout.isTTY || tokenCreated)
+    console.log(`Open http://localhost:${port}/#token=${BOARD_TOKEN} to sign the browser in (once per browser).`);
+  else console.log("Run `board url` for the link that signs a browser in.");
   if (ALLOWED_HOSTS.length) console.log(`Also answering to ${ALLOWED_HOSTS.join(", ")}, through your proxy or tunnel (HTTPS).`);
   runner.startRunner(port);
   notify.startNotifications(`http://localhost:${port}`);

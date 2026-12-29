@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, realpathSync, renameSync, rmSync } from "node:fs
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { HOME } from "./paths.ts";
+import { HOME, privateDir } from "./paths.ts";
 
 /**
  * Repositories on another machine. A task whose workdir is `ssh://[user@]host[:port]/path/to/repo` works on a clone
@@ -138,6 +138,8 @@ export const mirrorsSettled = () => Promise.all([...cloning.values()]);
 
 /** Clones into a temporary folder and renames it: a clone cut short never looks ready. */
 async function clone(url: string, dir: string) {
+  // the mirrors are the code agents run and the board pushes: nobody else may plant one
+  privateDir(MIRRORS);
   mkdirSync(dirname(dir), { recursive: true });
   const tmp = `${dir}.cloning-${process.pid}`;
   rmSync(tmp, { recursive: true, force: true });

@@ -12,3 +12,10 @@ board.token
 # Python wheels downloaded for local tools (zizmor…)
 *.whl
 /dist/
+
+# never committed: packed tarballs, local environment files, coverage output
+*.tgz
+.env
+.env.*
+!.env.example
+lcov.info

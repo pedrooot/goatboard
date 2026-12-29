@@ -18,7 +18,29 @@ import { dirname, join, relative } from "node:path";
 export interface RepoSnapshot {
   files: Map<string, Saved | null>;
   dirs: string[];
+  /** the shared git folder, and every other task's board branch with its commit: a run moves only its own */
+  common?: string;
+  refs?: Map<string, string>;
+  own?: string | null;
 }
+
+const gitOut = (args: string[]) =>
+  String(
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 15_000,
+    }),
+  ).trim();
+
+/** Every board/task-N branch of the repository and its commit. */
+const boardRefs = (common: string) =>
+  new Map(
+    gitOut([`--git-dir=${common}`, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/board/"])
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => l.split(" ") as [string, string]),
+  );
 
 const gitPath = (workdir: string, arg: string) =>
   String(
@@ -81,16 +103,41 @@ export function snapshotRepo(workdir: string): RepoSnapshot | null {
   ];
   const files = [join(common, "config"), join(gitDir, "config.worktree"), join(workdir, ".mcp.json"), join(workdir, ".github", "mcp.json")];
   const paths = new Set([...files, ...dirs.flatMap((d) => listFiles(d))]);
-  return { files: new Map([...paths].map((p) => [p, read(p)])), dirs };
+  let own: string | null = null;
+  let refs: Map<string, string> | undefined;
+  try {
+    own = gitOut(["-C", workdir, "symbolic-ref", "-q", "HEAD"]) || null;
+  } catch {}
+  try {
+    refs = boardRefs(common);
+  } catch {}
+  return { files: new Map([...paths].map((p) => [p, read(p)])), dirs, common, refs, own };
 }
 
 /**
  * Compares the watched files with the snapshot and puts back what changed: a changed or deleted file gets its old
  * contents, a new one is removed. What the run wrote is kept in `keepDir`. Returns the paths it restored.
  */
-export function restoreRepo(snap: RepoSnapshot, keepDir: string): string[] {
+export function restoreRepo(snap: RepoSnapshot, keepDir: string, busyRef: (ref: string) => boolean = () => false): string[] {
   const now = new Set([...snap.files.keys(), ...snap.dirs.flatMap((d) => listFiles(d))]);
   const changed: string[] = [];
+  // other tasks' branches: a sandbox that may write refs/heads/board could move any of them
+  if (snap.common && snap.refs) {
+    try {
+      const after = boardRefs(snap.common);
+      for (const ref of new Set([...snap.refs.keys(), ...after.keys()])) {
+        // its own branch, or one the board moved for another run meanwhile (a catch-up, a new worktree)
+        if (ref === snap.own || busyRef(ref)) continue;
+        const was = snap.refs.get(ref);
+        if (was === after.get(ref)) continue;
+        try {
+          if (was) gitOut([`--git-dir=${snap.common}`, "update-ref", ref, was]);
+          else gitOut([`--git-dir=${snap.common}`, "update-ref", "-d", ref]);
+          changed.push(ref);
+        } catch {}
+      }
+    } catch {}
+  }
   for (const p of now) {
     const before = snap.files.get(p) ?? null;
     const after = read(p);

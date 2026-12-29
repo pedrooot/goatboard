@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import * as board from "./db.ts";
 import { getLabelSlas, type LabelSla, listFindings, SEVERITIES, type Severity, slaResolver } from "./findings.ts";
-import { HOME } from "./paths.ts";
+import { HOME, privateDir } from "./paths.ts";
 import { hex, INK, MUTED, type Para, PdfDoc, type Rgb } from "./pdf.ts";
 
 /**
@@ -906,8 +906,9 @@ export function saveReport(
     .get(title, format, r.since, r.until, meta.schedule_id ?? null, JSON.stringify(summary), now) as { id: number };
   const filename = `${id}-${out.filename}`;
   try {
-    mkdirSync(REPORTS_DIR, { recursive: true, mode: 0o700 });
-    writeFileSync(join(REPORTS_DIR, filename), body, { mode: 0o600 });
+    privateDir(REPORTS_DIR);
+    // never over a file that is there already (a link someone left in its place)
+    writeFileSync(join(REPORTS_DIR, filename), body, { mode: 0o600, flag: "wx" });
   } catch (e) {
     board.db.prepare("DELETE FROM reports WHERE id = ?").run(id);
     throw new board.BoardError(`could not write the report: ${(e as Error).message}`, 500);

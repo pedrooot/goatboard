@@ -69,15 +69,17 @@ export function parseCsvOptions(q: Record<string, string | undefined>): CsvOptio
 }
 
 /** A spreadsheet would take these first characters for a formula. */
-const FORMULA = /^[=+\-@\t\r]/;
+const FORMULA = /(^|[,;\t\r\n])([ \t]*)([=+\-@\t\r|])/g;
 
 /** One cell: neutralized if it could be a formula, quoted if it must be. */
 export function csvCell(v: string | number | null | undefined, delimiter: CsvDelimiter = ","): string {
   if (v == null) return "";
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
   let s = v.replace(/\0/g, "");
-  if (FORMULA.test(s)) s = `'${s}`;
-  return s.includes(delimiter) || /["\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
+  // a spreadsheet may split a cell on any of these when it guesses the separator, and run a part that starts like a
+  // formula: every part is defused, not only the start of the cell, and leading blanks do not hide one
+  s = s.replace(FORMULA, "$1$2'$3");
+  return /[,;\t\r\n"]/.test(s) || s.includes(delimiter) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /** A local date and time a spreadsheet reads as one: `2026-12-28 16:55`. */

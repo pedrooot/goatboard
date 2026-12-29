@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { COOKIE, identify, issueRunToken, loadBoardToken, revokeRunToken, secretOf } from "./auth.ts";
+import { cookieOf, identify, issueRunToken, loadBoardToken, revokeRunToken, secretOf } from "./auth.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "goatboard-auth-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -22,6 +22,16 @@ describe("board token", () => {
     writeFileSync(file, `${"x".repeat(43)}\n`, { mode: 0o644 });
     assert.equal(loadBoardToken(file), "x".repeat(43));
     assert.equal(statSync(file).mode & 0o777, 0o600);
+  });
+
+  test("a symlink is never followed, and BOARD_TOKEN must be long enough to be a secret", () => {
+    const target = join(dir, "elsewhere.token");
+    writeFileSync(target, `${"y".repeat(43)}\n`, { mode: 0o600 });
+    const link = join(dir, "link.token");
+    symlinkSync(target, link);
+    assert.throws(() => loadBoardToken(link), /cannot read the board token/);
+    assert.throws(() => loadBoardToken(join(dir, "unused.token"), { BOARD_TOKEN: "short" }), /shorter than 32/);
+    assert.equal(loadBoardToken(join(dir, "unused.token"), { BOARD_TOKEN: "z".repeat(40) }), "z".repeat(40));
   });
 
   test("a file too short to be a secret is replaced", () => {
@@ -50,9 +60,11 @@ describe("identify", () => {
     assert.equal(identify(token, board), null);
   });
 
-  test("reads the bearer header or the UI's cookie", () => {
+  test("reads the bearer header; the UI's cookie is read apart, by name", () => {
     assert.equal(secretOf(new Headers({ authorization: "Bearer abc" })), "abc");
-    assert.equal(secretOf(new Headers({ cookie: `theme=dark; ${COOKIE}=xyz` })), "xyz");
+    assert.equal(secretOf(new Headers({ cookie: "theme=dark; board_session_7777=xyz" })), undefined, "a cookie is no bearer token");
+    assert.equal(cookieOf(new Headers({ cookie: "theme=dark; board_session_7777=xyz" }), "board_session_7777"), "xyz");
+    assert.equal(cookieOf(new Headers({ cookie: "board_session_7778=xyz" }), "board_session_7777"), undefined);
     assert.equal(secretOf(new Headers({ authorization: "Basic abc" })), undefined);
     assert.equal(secretOf(new Headers()), undefined);
   });

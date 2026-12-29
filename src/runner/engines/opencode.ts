@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentConfig } from "../../agents.ts";
-import { clip, LOG_DIR, type LogLine, str, TOKEN_PATH, withRolePrompt } from "../shared.ts";
+import { clip, DB_PATH, LOG_DIR, type LogLine, str, TOKEN_PATH, toolInput, withRolePrompt } from "../shared.ts";
 import type { EngineDef, Usage } from "./types.ts";
 
 /** Files OpenCode loads as configuration from a repository: off limits to agents, like .claude/ and .gemini/. */
@@ -31,7 +31,15 @@ export function opencodePermission(agent: Pick<AgentConfig, "allowed_tools" | "p
     bash[c] = "deny";
   return {
     "*": "deny",
-    read: { "*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow", [tokenFile]: "deny", [`${logDir}/*`]: "deny" },
+    read: {
+      "*": "allow",
+      "*.env": "deny",
+      "*.env.*": "deny",
+      "*.env.example": "allow",
+      [tokenFile]: "deny",
+      [`${logDir}/*`]: "deny",
+      [`${DB_PATH}*`]: "deny",
+    },
     glob: "allow",
     grep: "allow",
     list: "allow",
@@ -159,9 +167,7 @@ export function parseOpenCode(j: any): LogLine | null | undefined {
     case "tool_use": {
       const tool = str(p.tool);
       const what =
-        tool === "bash"
-          ? `$ ${clip(str(p.state?.input?.command))}`
-          : `${tool.replace(/^board_/, "board.")} ${clip(JSON.stringify(p.state?.input ?? {}))}`;
+        tool === "bash" ? `$ ${clip(str(p.state?.input?.command))}` : `${tool.replace(/^board_/, "board.")} ${toolInput(tool, p.state?.input)}`;
       // a denial lists every permission rule after this sentence: the sentence is enough
       const error = str(p.state?.error).replace(/ Here are some of the relevant rules[\s\S]*/, "");
       return p.state?.status === "error" ? { kind: "error", text: clip(`${what} → ${error}`, 500) } : { kind: "tool", text: what };
@@ -194,7 +200,18 @@ export const opencode: EngineDef = {
    * (`opencode auth login`) is in its data folder and needs none. OPENCODE_* is not passed, so OPENCODE_CONFIG and
    * the like cannot add configuration behind the board's back; only OPENCODE_API_KEY is.
    */
-  envPrefixes: ["OPENCODE_API_KEY", "OPENAI_", "OPENROUTER_", "GEMINI_", "GOOGLE_GENERATIVE_AI_", "GROQ_", "MISTRAL_", "DEEPSEEK_", "XAI_"],
+  envPrefixes: [
+    "ANTHROPIC_",
+    "OPENCODE_API_KEY",
+    "OPENAI_",
+    "OPENROUTER_",
+    "GEMINI_",
+    "GOOGLE_GENERATIVE_AI_",
+    "GROQ_",
+    "MISTRAL_",
+    "DEEPSEEK_",
+    "XAI_",
+  ],
   // a configuration folder of its own for this run, removed when it ends
   prepare(agent, prompt, ctx) {
     const dir = join(LOG_DIR, `opencode-run-${ctx.runId}`);

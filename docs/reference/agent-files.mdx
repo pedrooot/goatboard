@@ -85,7 +85,7 @@ For each run of a Claude Code agent, the runner starts this in the task's workin
 [Codex](/guides/codex#the-command-a-run-uses), [Gemini CLI](/guides/gemini#the-command-a-run-uses), [OpenCode](/guides/opencode#the-command-a-run-uses), [Copilot CLI](/guides/copilot#the-command-a-run-uses) and [Cursor CLI](/guides/cursor#the-command-a-run-uses)):
 
 ```bash
-claude -p "<prompt for this task and kind of run>" \
+claude -p \
   --output-format stream-json --verbose \
   --session-id <new uuid> \
   --mcp-config logs/mcp-run-<run id>.json --strict-mcp-config \
@@ -94,22 +94,27 @@ claude -p "<prompt for this task and kind of run>" \
   --allowedTools mcp__board <allowed_tools...> \
   --disallowedTools "Bash(git config*)" "Bash(git -c*)" "Bash(git -C*)" "Bash(git push*)" "Bash(git merge*)" "Bash(gh *)" \
     "Edit(.claude/**)" "Write(.claude/**)" \
-    "Read(//<board>/board.token)" "Read(//<board>/logs/**)" \
+    "Read(//<board>/board.token)" "Read(//<board>/logs/**)" "Read(//<board>/board.db*)" \
   --append-system-prompt "<body>" \
   --model <model> \
-  --max-budget-usd <max_budget_usd>
+  --max-budget-usd <max_budget_usd> \
+  < "<prompt for this task and kind of run>"
 ```
 
-The last three are only added when set. `logs/mcp-run-<run id>.json` points the run at `http://127.0.0.1:<port>/mcp`
+The prompt comes on standard input, so other accounts on the machine cannot read it in the process list. The last
+three flags are only added when set. A repository whose `.claude/settings.json` or `settings.local.json` sets hooks,
+`permissions.allow`, `env`, `apiKeyHelper` or another setting that runs commands gets no Claude Code run (see
+[Security](/security#what-an-agent-can-do)). `logs/mcp-run-<run id>.json` points the run at `http://127.0.0.1:<port>/mcp`
 with a token made for that run: the board knows the run is this agent, with this role, from the token alone. The token
 stops working and the file is deleted when the run ends. `--strict-mcp-config` keeps any other MCP server out.
 `--setting-sources project,local` skips your user settings, with the plugins and hooks enabled there, and
 `--disable-slash-commands` turns off skills and slash commands. Settings in the repository the agent works on still
 apply. An agent without a `model` uses Claude Code's default model, not the one in your user settings.
 The run gets only part of the server's environment: `PATH`, `HOME`, the user, shell, locale, terminal and temporary
-folder variables, proxy and certificate settings, and every `ANTHROPIC_*` variable, so `claude` can sign in. Other
-variables, such as tokens and cloud credentials, are left out; list the ones an agent needs, comma-separated, in
-`BOARD_AGENT_ENV`. Codex runs also get every `CODEX_*` and `OPENAI_*` variable, so `codex` can find its login, and
+folder variables, proxy and certificate settings, and every `ANTHROPIC_*` variable, so `claude` can sign in (only
+Claude Code and OpenCode runs get those). Other variables, such as tokens and cloud credentials, are left out; list the
+ones an agent needs, comma-separated, in `BOARD_AGENT_ENV`. `BOARD_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`,
+`NPM_TOKEN`, `DEVIN_API_KEY`, `SSH_AUTH_SOCK` and the like never reach an agent, even listed there. Codex runs also get every `CODEX_*` and `OPENAI_*` variable, so `codex` can find its login, and
 their run token in `BOARD_RUN_TOKEN` (see [Codex agents](/guides/codex)); Gemini CLI runs every `GEMINI_*` and `GOOGLE_*` variable (see [Gemini CLI agents](/guides/gemini)); OpenCode runs `OPENCODE_API_KEY` and some providers' keys (see [OpenCode agents](/guides/opencode)); Copilot CLI runs `COPILOT_GITHUB_TOKEN`, `COPILOT_GH_HOST` and `GH_HOST` (see [Copilot CLI agents](/guides/copilot)); Cursor CLI runs `CURSOR_API_KEY` (see [Cursor CLI agents](/guides/cursor)). `CLAUDECODE` and the `CLAUDE_CODE_*` variables are never passed, so a board started from inside a
 Claude Code session launches clean runs.
 

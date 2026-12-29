@@ -19,9 +19,10 @@ description: "Environment variables, settings, and the files GoatBoard creates."
 | `BOARD_GITLAB_HOSTS` | server | empty | Comma-separated host names of self-hosted GitLab instances whose names do not contain `gitlab`, so their repositories get merge requests through `glab`. See [Pull requests](/guides/pull-requests#gitlab). |
 | `BOARD_AGENT_ENV` | runner | empty | Comma-separated names of extra environment variables passed to agents. Agents get only a small set by default; see [Agent files](/reference/agent-files#the-command-a-run-uses). |
 | `BOARD_TOKEN_FILE` | server, CLI | `board.token` in the home | Where the board token is kept. |
-| `BOARD_TOKEN` | server, CLI | the file's contents | Use this board token instead of the file. |
+| `BOARD_TOKEN` | server, CLI | the file's contents | Use this board token instead of the file: at least 32 characters, such as `openssl rand -base64 32`. Never passed to agents. |
 | `BOARD_AGENTS_DIR` | server | `agents/` in the home | Where agent files are read from and written to. |
-| `BOARD_URL` | CLI | `http://localhost:7777` | Where the CLI finds the server. |
+| `BOARD_URL` | CLI | `http://localhost:7777` | Where the CLI finds the server. The CLI sends the token only to `localhost` or over `https`. |
+| `BOARD_INSECURE` | CLI | empty | `1` lets the CLI send the token over plain `http` to another machine, on a network you trust. |
 | `BOARD_AS` | CLI | `human` | The name the CLI acts under. |
 
 ## Settings

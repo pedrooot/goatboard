@@ -504,6 +504,11 @@ const es = {
   settings: "Ajustes",
   appearance: "Apariencia",
   themeLabel: "Tema",
+  sessionsLabel: "Navegadores con sesión",
+  sessionsHint:
+    "Cada navegador que abre el enlace con el token tiene su propia sesión, de 30 días. Si crees que alguien más abrió el tablero, ciérralas todas; este navegador también.",
+  signOutAll: "Cerrar sesión en todos",
+  confirmSignOutAll: "¿Cerrar la sesión de todos los navegadores, este incluido? Para volver a entrar, abre el enlace de `board url`.",
   themeShort: { light: "Claro", system: "Sistema", dark: "Oscuro" } as Record<ThemePref, string>,
   dailyBudget: "Presupuesto diario",
   tokenLimits: "Tokens al día",
@@ -1119,6 +1124,11 @@ const en: Dict = {
   settings: "Settings",
   appearance: "Appearance",
   themeLabel: "Theme",
+  sessionsLabel: "Signed-in browsers",
+  sessionsHint:
+    "Every browser that opens the token link gets a session of its own, for 30 days. If you think someone else opened the board, end them all, this browser's too.",
+  signOutAll: "Sign out every browser",
+  confirmSignOutAll: "Sign every browser out, this one included? To sign back in, open the link from `board url`.",
   themeShort: { light: "Light", system: "System", dark: "Dark" },
   dailyBudget: "Daily budget",
   tokenLimits: "Tokens a day",

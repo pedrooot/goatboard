@@ -5,7 +5,7 @@ import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agent
 import type { Caller } from "./auth.ts";
 import * as board from "./db.ts";
 import { FORMATS, findingMetrics, importFindings, listFindings, SEVERITIES } from "./findings.ts";
-import { approve, checkReviewed } from "./gate.ts";
+import { approve, checkReviewed, startReview } from "./gate.ts";
 import { CommandError, checkMergeRequest, requestMerge } from "./github.ts";
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
@@ -32,6 +32,12 @@ const status = z.enum(board.STATUSES);
 const type = z.enum(board.TASK_TYPES);
 
 /** Whether an agent may approve work: only agents that take it from the Review column. */
+/** The reports an agent may import: those of scanners it runs in the worktree. */
+export const AGENT_FORMATS = ["sarif", "trufflehog", "ocsf", "nuclei"] as const;
+/** How many tasks an agent may create in an hour, findings it imports included. */
+export const MAX_AGENT_TASKS_PER_HOUR = 100;
+const createdLastHour = (agent: string) =>
+  (board.db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE created_by = ? AND created_at > ?").get(agent, Date.now() - 3_600_000) as { n: number }).n;
 const isReviewer = (agent: string) => loadAgents(AGENTS_DIR).some((a) => a.name === agent && a.picks === "review");
 /** Whether an agent may ask for merges: `can_merge: true` in its agent file. */
 const canMerge = (agent: string) => loadAgents(AGENTS_DIR).some((a) => a.name === agent && a.can_merge);
@@ -67,7 +73,10 @@ export function importAsCaller(a: ImportArgs, agent: string, trusted: boolean) {
   const task = board.getTask(a.task_id);
   if (task.claimed_by !== agent) throw new board.BoardError(`claim task ${task.id} first: you import findings for a task you work on`, 403);
   if (!task.workdir) throw new board.BoardError(`task ${task.id} has no working directory to import findings for`);
-  const limit = Math.min(a.limit ?? AGENT_IMPORT_LIMIT, AGENT_IMPORT_LIMIT);
+  // findings are tasks too: they count against the agent's tasks per hour, with room for one full import
+  const room = MAX_AGENT_TASKS_PER_HOUR - createdLastHour(agent);
+  if (room <= 0) throw new board.BoardError(`${agent} created ${MAX_AGENT_TASKS_PER_HOUR} tasks in the last hour: that is the limit`, 429);
+  const limit = Math.min(a.limit ?? AGENT_IMPORT_LIMIT, AGENT_IMPORT_LIMIT, room);
   const res = importFindings(
     {
       report: a.report,
@@ -77,6 +86,8 @@ export function importAsCaller(a: ImportArgs, agent: string, trusted: boolean) {
       workdir: task.workdir,
       status: "backlog",
       verify: false,
+      // what an agent runs itself; Devin's and GitHub's alerts come through the board, with the person's keys
+      formats: AGENT_FORMATS,
       // the findings belong with the task they came from: its labels, and any the agent adds
       labels: [...task.labels, ...(a.labels ?? [])],
     },
@@ -110,6 +121,12 @@ export function checkStatusChange(
   if (!status) return;
   if (task.claimed_by && task.claimed_by !== agent)
     throw new board.BoardError(`task ${task.id} is claimed by ${task.claimed_by}; only they can change its status`, 409);
+  // in progress means claimed: a task set to it without a claim would never be released
+  if (status === "in_progress" && task.status !== "in_progress")
+    throw new board.BoardError(`claim task ${task.id} with claim_task to start it; update_task cannot move a task to in_progress`, 409);
+  // a task waiting for review leaves review only through the reviewer who claimed it
+  if (task.status === "review" && status !== "review" && task.claimed_by !== agent)
+    throw new board.BoardError(`task ${task.id} is waiting for review: only the reviewer who claimed it moves it`, 409);
   if (task.status === "backlog" && status !== "backlog")
     throw new board.BoardError(`task ${task.id} is in Backlog: only the person moves it out, after triage`, 403);
   if (status === "done" && !reviewer) throw new board.BoardError(`only a reviewer can mark task ${task.id} done: set it to "review" instead`, 403);
@@ -180,7 +197,14 @@ Never leave a task you claimed in in_progress when you stop.`,
         "Claim a task so nobody else works on it. Without id, claims the best ready task for you. A todo task moves to in_progress; use from='review' to claim a task waiting for review.",
       inputSchema: { id: z.number().int().optional(), from: z.enum(["todo", "review"]).optional() },
     },
-    wrap((a: { id?: number; from?: "todo" | "review" }) => board.claimTask(agent, { taskId: a.id, role, from: a.from }) ?? "nothing to claim"),
+    wrap((a: { id?: number; from?: "todo" | "review" }) => {
+      // only a reviewer claims a review, and its review starts at the branch's commit now (gate.ts startReview)
+      if (!trusted && a.from === "review" && !isReviewer(agent))
+        throw new board.BoardError(`${agent} is not a reviewer: only an agent with picks: review claims tasks waiting for review`, 403);
+      const t = board.claimTask(agent, { taskId: a.id, role, from: a.from });
+      if (t && a.from === "review") startReview(t.id);
+      return t ?? "nothing to claim";
+    }),
   );
 
   s.registerTool(
@@ -246,8 +270,20 @@ Never leave a task you claimed in in_progress when you stop.`,
       if (!trusted && (a.status === "done" || a.status === "review"))
         throw new board.BoardError(`a new task cannot start in ${a.status}: it has to be worked on and reviewed`, 403);
       // subtasks inherit the parent's working directory
-      const workdir = a.parent_id ? board.getTask(a.parent_id).workdir : null;
-      return board.createTask({ ...a, workdir: a.workdir ?? workdir }, agent);
+      const parent = a.parent_id ? board.getTask(a.parent_id) : null;
+      if (!trusted) {
+        // a subtask works in its parent's repository and branch: only under a task the agent may change
+        if (parent) checkEdit(parent, agent, role);
+        // and an agent does not flood the board: a few dozen tasks an hour is already a lot of work
+        if (createdLastHour(agent) >= MAX_AGENT_TASKS_PER_HOUR)
+          throw new board.BoardError(
+            `${agent} created ${MAX_AGENT_TASKS_PER_HOUR} tasks in the last hour: that is the limit; ask @human instead`,
+            429,
+          );
+      }
+      // a new top-level task from an agent waits in Backlog for the person's triage: nothing runs, or costs, by surprise
+      const status = !trusted && !parent ? "backlog" : a.status;
+      return board.createTask({ ...a, status, workdir: a.workdir ?? parent?.workdir ?? null }, agent);
     }),
   );
 
@@ -265,9 +301,11 @@ Never leave a task you claimed in in_progress when you stop.`,
         if (!trusted) {
           // everything the request needs, before this approval counts as a key
           checkMergeRequest(a.id, agent, { trusted });
-          checkReviewed(a.id, agent);
+          const reviewed = checkReviewed(a.id, agent);
           const g = approve(a.id, agent);
           if (!g.pass) return { gate: "waiting", message: g.message };
+          // the commit merged is the one reviewed: a branch moved since is refused, not merged
+          return await requestMerge(a.id, agent, { trusted, expect: reviewed }, a.note);
         }
         return await requestMerge(a.id, agent, { trusted }, a.note);
       } catch (e) {

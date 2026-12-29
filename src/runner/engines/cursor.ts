@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileS
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentConfig } from "../../agents.ts";
-import { clip, commitDirs, LOG_DIR, type LogLine, str, TOKEN_PATH, withRolePrompt } from "../shared.ts";
+import { clip, commitDirs, DB_PATH, LOG_DIR, type LogLine, str, TOKEN_PATH, toolInput, withRolePrompt } from "../shared.ts";
 import type { EngineDef, Usage } from "./types.ts";
 
 /** The board's MCP tools, by name: Cursor approves each MCP tool on its own. */
@@ -45,6 +45,7 @@ export function cursorConfig(agent: Pick<AgentConfig, "allowed_tools" | "permiss
     "Shell(glab)",
     `Read(${tokenFile})`,
     `Read(${logDir}/**)`,
+    `Read(${DB_PATH}*)`,
     ...SETTINGS_PATHS.flatMap((p) => [`Write(${p}/**)`, `Write(**/${p}/**)`]),
     "Write(.mcp.json)",
     "Write(.github/mcp.json)",
@@ -170,7 +171,7 @@ export function parseCursor(j: any): LogLine | null | undefined {
     if (kind === "mcpToolCall")
       return {
         kind: "tool",
-        text: `${str(args.providerIdentifier) || "mcp"}.${str(args.toolName) || str(args.name)} ${clip(JSON.stringify(args.args ?? {}))}`,
+        text: `${str(args.providerIdentifier) || "mcp"}.${str(args.toolName) || str(args.name)} ${toolInput(str(args.toolName) || str(args.name), args.args)}`,
       };
     const name = kind.replace(/ToolCall$/, "");
     const path = str(args.path);

@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentConfig } from "../../agents.ts";
-import { clip, commitDirs, LOG_DIR, type LogLine, str, withRolePrompt } from "../shared.ts";
+import { clip, commitDirs, LOG_DIR, type LogLine, str, toolInput, withRolePrompt } from "../shared.ts";
 import type { EngineDef } from "./types.ts";
 
 /** Files Copilot CLI loads from a repository as configuration (settings, hooks, MCP servers): off limits to agents. */
@@ -105,7 +105,11 @@ export function parseCopilot(j: any): LogLine | null | undefined {
       return str(d.content).trim() ? { kind: "text", text: str(d.content).trim() } : null;
     case "tool.execution_start": {
       const server = str(d.mcpServerName);
-      if (server) return { kind: "tool", text: `${server}.${str(d.mcpToolName) || str(d.toolName)} ${clip(JSON.stringify(d.arguments ?? {}))}` };
+      if (server)
+        return {
+          kind: "tool",
+          text: `${server}.${str(d.mcpToolName) || str(d.toolName)} ${toolInput(str(d.mcpToolName) || str(d.toolName), d.arguments)}`,
+        };
       const name = str(d.toolName);
       if (name === "bash" || name === "shell") return { kind: "tool", text: `$ ${clip(str(d.arguments?.command))}` };
       return { kind: "tool", text: `${name} ${clip(JSON.stringify(d.arguments ?? {}))}` };

@@ -109,4 +109,41 @@ describe("the server", () => {
     const cross = await ask("/api/session", { ...json, origin: "https://attacker.example" }, "POST", body);
     assert.equal(cross.status, 403);
   });
+
+  test("signing in gives a session of its own, per port, that signs out; the token in a cookie is no session", async () => {
+    const host = `localhost:${port}`;
+    const res = await ask("/api/session", { "content-type": "application/json", host }, "POST", JSON.stringify({ token }));
+    const cookie = String(res.headers["set-cookie"]);
+    assert.match(cookie, new RegExp(`^board_session_${port}=[A-Za-z0-9_-]{43}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`));
+    assert.ok(!cookie.includes(token), "the cookie never holds the board token");
+    const session = cookie.split(";")[0];
+    assert.equal((await ask("/api/session", { host, cookie: session })).status, 200);
+    assert.equal((await ask("/api/session", { host, cookie: `board_session_${port}=${token}` })).status, 401);
+    const remote = await ask("/api/session", { "content-type": "application/json", host: "board.example.ts.net" }, "POST", JSON.stringify({ token }));
+    assert.match(String(remote.headers["set-cookie"]), /^__Host-board_session_/);
+    const out = await ask("/api/session?all=1", { host, cookie: session, "content-type": "application/json" }, "DELETE");
+    assert.equal(out.status, 200);
+    assert.equal((await ask("/api/session", { host, cookie: session })).status, 401);
+  });
+
+  test("security headers: a strict policy for the UI, none at all and no caching for the API", async () => {
+    const host = `localhost:${port}`;
+    const api = await ask("/api/tasks", { host, authorization: `Bearer ${token}` });
+    assert.equal(api.headers["content-security-policy"], "default-src 'none'; frame-ancestors 'none'");
+    assert.equal(api.headers["cache-control"], "no-store");
+    assert.equal(api.headers["referrer-policy"], "no-referrer");
+    const ui = await ask("/", { host });
+    assert.match(String(ui.headers["content-security-policy"]), /script-src 'self'; /);
+    assert.equal(ui.headers["cross-origin-opener-policy"], "same-origin");
+  });
+
+  test("a write a browser says comes from another site is refused; a wrong token says nothing more", async () => {
+    const host = `localhost:${port}`;
+    const json = { "content-type": "application/json", host };
+    const cross = await ask("/api/tasks", { ...json, authorization: `Bearer ${token}`, "sec-fetch-site": "cross-site" }, "POST", "{}");
+    assert.equal(cross.status, 403);
+    const wrong = await ask("/api/tasks", { host, authorization: "Bearer nope" });
+    assert.equal(wrong.status, 401);
+    assert.equal(JSON.parse(wrong.body).error, "unauthorized");
+  });
 });

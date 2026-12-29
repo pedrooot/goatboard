@@ -1299,6 +1299,19 @@ function GeneralSettings() {
           ))}
         </div>
       </div>
+      <div className="set-row">
+        <span>
+          {L.sessionsLabel}
+          <small>{L.sessionsHint}</small>
+        </span>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => confirm(L.confirmSignOutAll) && api.endAllSessions().then(() => window.location.reload(), alert)}
+        >
+          {L.signOutAll}
+        </button>
+      </div>
     </div>
   );
 }
