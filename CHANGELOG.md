@@ -7,6 +7,18 @@ change the API, the MCP tools or agent files.
 From 0.2.0 on, release-please writes each entry from the commit messages
 (see CONTRIBUTING.md, "Releases").
 
+## [0.5.0](https://github.com/pedrooot/goatboard/compare/v0.4.0...v0.5.0) (2026-12-29)
+
+
+### Features
+
+* **security:** SLAs by label ([#98](https://github.com/pedrooot/goatboard/issues/98)) ([acbd3f2](https://github.com/pedrooot/goatboard/commit/acbd3f2f219eeebf1cebec473dd738569de7acba))
+
+
+### Bug fixes
+
+* **security:** fixes from the security audit ([#100](https://github.com/pedrooot/goatboard/issues/100)) ([f8c6845](https://github.com/pedrooot/goatboard/commit/f8c68450b65db537768566210303f5557a73e16e))
+
 ## [0.4.0](https://github.com/pedrooot/goatboard/compare/v0.3.1...v0.4.0) (2026-12-28)
 
 
