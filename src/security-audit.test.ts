@@ -324,7 +324,8 @@ describe("reports", () => {
   test("a very long word is cut in lines that fit, quickly", () => {
     const start = performance.now();
     const lines = pdf.wrap("a/".repeat(20_000), 400, 9);
-    assert.ok(performance.now() - start < 2000);
+    // tens of milliseconds; the bound only catches a return to quadratic time (seconds), on a slow CI machine too
+    assert.ok(performance.now() - start < 1500, `${Math.round(performance.now() - start)} ms`);
     assert.ok(lines.length > 10);
     assert.equal(lines.join(""), "a/".repeat(20_000));
   });

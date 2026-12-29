@@ -118,10 +118,13 @@ export function wrap(text: string, width: number, size: number, font: Font | boo
       if (line) lines.push(line);
       // a word wider than the line is cut
       let w = word;
-      while (textWidth(w, size, font) > width && w.length > 1) {
-        // the longest start that fits, found by halving: a long word costs log(n) measures, not n
+      // no line holds more than this many of the narrowest glyphs (a tenth of the size): every measure below is of at
+      // most a line's worth, never of the rest of a long word, so a word costs time in proportion to its length
+      const most = Math.ceil(width / (size * 0.1)) + 1;
+      while (w.length > 1 && (w.length > most || textWidth(w, size, font) > width)) {
+        // the longest start that fits, found by halving
         let lo = 1;
-        let hi = w.length - 1;
+        let hi = Math.min(w.length - 1, most);
         while (lo < hi) {
           const mid = (lo + hi + 1) >> 1;
           if (textWidth(w.slice(0, mid), size, font) <= width) lo = mid;
